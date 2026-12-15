@@ -1,0 +1,265 @@
+syntax = "proto3";
+
+package cluster.v1;
+
+option go_package = "github.com/vexpaas/vexpaas/gen/cluster/v1;clusterv1";
+
+// ControlPlaneService runs on the Master node.
+// Worker nodes connect here to register, send heartbeats, receive commands,
+// and stream build/container logs.
+service ControlPlaneService {
+  // Worker joins the cluster and receives its VXLAN subnet allocation & peer list.
+  rpc RegisterNode(RegisterNodeRequest) returns (RegisterNodeResponse);
+
+  // Periodic health & container status report from worker to master.
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+
+  // Server-streaming channel through which Master pushes commands to Worker.
+  rpc WatchCommands(WatchCommandsRequest) returns (stream NodeCommand);
+
+  // Worker reports completion/failure of an executed command.
+  rpc ReportCommandResult(CommandResult) returns (Ack);
+
+  // Worker streams real-time Dockerfile build logs to Master.
+  rpc StreamBuildLogs(stream LogChunk) returns (Ack);
+
+  // Worker streams real-time container stdout/stderr logs to Master.
+  rpc StreamContainerLogs(stream LogChunk) returns (Ack);
+}
+
+// WorkerService runs on each Worker node for direct Master -> Worker RPCs.
+service WorkerService {
+  // Inspect live VXLAN bridge, interface, FDB entries, routes, and veth pairs.
+  rpc InspectVXLAN(InspectVXLANRequest) returns (InspectVXLANResponse);
+
+  // Pull/stream recent and live logs for a specific container.
+  rpc GetContainerLogs(GetContainerLogsRequest) returns (stream LogChunk);
+
+  // Direct health check from Master.
+  rpc HealthCheck(HealthCheckRequest) returns (HealthCheckResponse);
+}
+
+message Ack {
+  bool ok = 1;
+  string message = 2;
+}
+
+message NodeResources {
+  int32 cpu_cores = 1;
+  int64 memory_total_mb = 2;
+  int64 memory_used_mb = 3;
+  double cpu_usage_percent = 4;
+  int64 disk_total_gb = 5;
+  int64 disk_used_gb = 6;
+}
+
+message VXLANPeer {
+  string node_id = 1;
+  string hostname = 2;
+  string underlay_ip = 3;
+  string vtep_mac = 4;
+  string subnet_cidr = 5;
+  string gateway_ip = 6;
+  uint32 vni = 7;
+  int32 vxlan_port = 8;
+}
+
+message RegisterNodeRequest {
+  string node_id = 1;
+  string hostname = 2;
+  string join_token = 3;
+  string underlay_ip = 4;
+  string worker_grpc_addr = 5;
+  string vtep_mac = 6;
+  string runtime_driver = 7;   // "containerd" or "simulated"
+  string vxlan_driver = 8;     // "netlink" or "simulated"
+  string builder_driver = 9;   // "buildkit", "docker", "nerdctl", or "simulated"
+  NodeResources resources = 10;
+  map<string, string> labels = 11;
+}
+
+message RegisterNodeResponse {
+  string node_id = 1;
+  string cluster_cidr = 2;
+  string allocated_subnet = 3;
+  string gateway_ip = 4;
+  uint32 vni = 5;
+  int32 vxlan_port = 6;
+  repeated VXLANPeer peers = 7;
+  string vtep_mac = 8;
+}
+
+message ContainerStatusReport {
+  string replica_id = 1;
+  string service_id = 2;
+  string container_id = 3;
+  string image = 4;
+  string overlay_ip = 5;
+  string status = 6; // "pulling", "starting", "running", "stopped", "failed"
+  int32 pid = 7;
+  string message = 8;
+  double cpu_percent = 9;
+  int64 memory_mb = 10;
+}
+
+message HeartbeatRequest {
+  string node_id = 1;
+  NodeResources resources = 2;
+  repeated ContainerStatusReport containers = 3;
+  int32 vxlan_fdb_entries = 4;
+  int32 vxlan_veth_count = 5;
+}
+
+message HeartbeatResponse {
+  bool ok = 1;
+  int64 server_time_unix = 2;
+}
+
+message WatchCommandsRequest {
+  string node_id = 1;
+}
+
+message NodeCommand {
+  string command_id = 1;
+  string deployment_id = 2;
+  oneof payload {
+    SyncVXLANPeersCommand sync_vxlan_peers = 10;
+    DeployContainerCommand deploy_container = 11;
+    StopContainerCommand stop_container = 12;
+    BuildAndDeployCommand build_and_deploy = 13;
+  }
+}
+
+message SyncVXLANPeersCommand {
+  uint32 vni = 1;
+  int32 vxlan_port = 2;
+  repeated VXLANPeer peers = 3;
+}
+
+message PortMapping {
+  int32 container_port = 1;
+  int32 host_port = 2;
+  string protocol = 3; // "tcp" or "udp"
+}
+
+message DeployContainerCommand {
+  string service_id = 1;
+  string service_name = 2;
+  string replica_id = 3;
+  string image = 4;
+  string overlay_ip = 5;
+  string subnet_cidr = 6;
+  string gateway_ip = 7;
+  map<string, string> env = 8;
+  repeated PortMapping ports = 9;
+  repeated string command = 10;
+  int64 memory_limit_mb = 11;
+  double cpu_limit = 12;
+}
+
+message StopContainerCommand {
+  string service_id = 1;
+  string replica_id = 2;
+  string container_id = 3;
+  string overlay_ip = 4;
+}
+
+message BuildAndDeployCommand {
+  string service_id = 1;
+  string service_name = 2;
+  string deployment_id = 3;
+  string image_tag = 4;
+  // Build source: either git_url or inline dockerfile + context files.
+  string git_url = 5;
+  string git_branch = 6;
+  string dockerfile_path = 7;
+  string context_dir = 8;
+  string inline_dockerfile = 9;
+  map<string, string> context_files = 10;
+  map<string, string> build_args = 11;
+  // If set, immediately run this replica on this node after building.
+  DeployContainerCommand deploy_after_build = 12;
+}
+
+message CommandResult {
+  string command_id = 1;
+  string node_id = 2;
+  string deployment_id = 3;
+  string service_id = 4;
+  string replica_id = 5;
+  bool success = 6;
+  string error_message = 7;
+  string container_id = 8;
+  string built_image = 9;
+  string overlay_ip = 10;
+  int32 pid = 11;
+}
+
+message LogChunk {
+  string target_id = 1;     // deployment_id (for builds) or replica_id/service_id (for containers)
+  string service_id = 2;
+  string node_id = 3;
+  string stream = 4;        // "build", "stdout", "stderr", "system"
+  string line = 5;
+  int64 timestamp_unix_ms = 6;
+}
+
+message InspectVXLANRequest {
+  string node_id = 1;
+}
+
+message FDBEntry {
+  string mac_address = 1;
+  string dst_underlay_ip = 2;
+  string peer_node_id = 3;
+  string peer_subnet = 4;
+}
+
+message RouteEntry {
+  string destination_cidr = 1;
+  string gateway = 2;
+  string interface_name = 3;
+  string protocol = 4;
+}
+
+message VethEntry {
+  string host_veth = 1;
+  string container_veth = 2;
+  string replica_id = 3;
+  string overlay_ip = 4;
+  string mac_address = 5;
+  string netns_path = 6;
+}
+
+message InspectVXLANResponse {
+  string node_id = 1;
+  string driver = 2;
+  string bridge_name = 3;
+  string vxlan_interface = 4;
+  uint32 vni = 5;
+  int32 udp_port = 6;
+  string underlay_ip = 7;
+  string vtep_mac = 8;
+  string subnet_cidr = 9;
+  string gateway_ip = 10;
+  int32 mtu = 11;
+  repeated FDBEntry fdb_entries = 12;
+  repeated RouteEntry routes = 13;
+  repeated VethEntry veth_pairs = 14;
+}
+
+message GetContainerLogsRequest {
+  string replica_id = 1;
+  string container_id = 2;
+  int32 tail = 3;
+  bool follow = 4;
+}
+
+message HealthCheckRequest {}
+
+message HealthCheckResponse {
+  string node_id = 1;
+  bool healthy = 2;
+  string runtime_driver = 3;
+  string vxlan_driver = 4;
+}
