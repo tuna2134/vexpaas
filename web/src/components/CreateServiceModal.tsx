@@ -269,10 +269,11 @@ export function CreateServiceModal({
             </Box>
             <Box>
               <Text fontSize="xs" fontWeight="600" color="#CBD5E1" mb={1.5}>
-                Project
+                Workspace (Isolated VXLAN Network)
               </Text>
               <NativeSelect.Root size="sm">
                 <NativeSelect.Field
+                  id="create-service-workspace"
                   bg="#0B0E14"
                   color="#F8FAFC"
                   borderColor="#263248"
@@ -281,7 +282,7 @@ export function CreateServiceModal({
                 >
                   {projects.map((p) => (
                     <option key={p.id} value={p.id} style={{ background: "#0B0E14" }}>
-                      {p.name}
+                      {p.name} (VNI {p.vni} · {p.network_cidr})
                     </option>
                   ))}
                 </NativeSelect.Field>

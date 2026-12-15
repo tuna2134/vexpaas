@@ -9,21 +9,25 @@ import (
 	"github.com/vexpaas/vexpaas/internal/model"
 )
 
-// SimulatedManager maintains an in-memory model of the VXLAN data plane (bridge, VTEP,
-// FDB table, L3 routes, and container veth/netns mappings) for non-root or multi-worker
-// single-host development environments.
-type SimulatedManager struct {
-	mu        sync.RWMutex
-	cfg       Config
+type simWorkspacePlane struct {
+	spec      WorkspaceSpec
 	vxlanName string
 	peers     map[string]Peer
-	veths     map[string]*ContainerEndpoint
+}
+
+// SimulatedManager models per-workspace isolated VXLAN overlays (bridge, VXLAN VNI device,
+// FDB table, L3 routes, and container veth/netns mappings) in memory for dev/non-root clusters.
+type SimulatedManager struct {
+	mu         sync.RWMutex
+	cfg        Config
+	workspaces map[string]*simWorkspacePlane
+	veths      map[string]*ContainerEndpoint
 }
 
 func NewSimulatedManager() *SimulatedManager {
 	return &SimulatedManager{
-		peers: make(map[string]Peer),
-		veths: make(map[string]*ContainerEndpoint),
+		workspaces: make(map[string]*simWorkspacePlane),
+		veths:      make(map[string]*ContainerEndpoint),
 	}
 }
 
@@ -33,50 +37,69 @@ func (m *SimulatedManager) Init(cfg Config) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if cfg.BridgeName == "" {
-		cfg.BridgeName = "vexpaas0"
-	}
-	if cfg.VNI == 0 {
-		cfg.VNI = 4200
-	}
-	if cfg.UDPPort == 0 {
-		cfg.UDPPort = 4789
-	}
 	if cfg.MTU == 0 {
 		cfg.MTU = 1450
 	}
 	if cfg.NetnsBaseDir == "" {
 		cfg.NetnsBaseDir = "/var/run/netns"
 	}
-	if cfg.VtepMAC == "" {
-		cfg.VtepMAC = GenerateVtepMAC(cfg.NodeID)
-	}
 	m.cfg = cfg
-	m.vxlanName = fmt.Sprintf("vxlan.%d", cfg.VNI)
 	return nil
 }
 
-func (m *SimulatedManager) SyncPeers(peers []Peer) error {
+func (m *SimulatedManager) SyncWorkspaces(workspaces []WorkspaceSpec) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	next := make(map[string]Peer, len(peers))
-	for _, p := range peers {
-		if p.NodeID == m.cfg.NodeID {
-			continue
+	next := make(map[string]*simWorkspacePlane, len(workspaces))
+	for _, ws := range workspaces {
+		if ws.BridgeName == "" {
+			ws.BridgeName = fmt.Sprintf("vxpbr%d", ws.VNI)
 		}
-		next[p.NodeID] = p
+		if ws.UDPPort == 0 {
+			ws.UDPPort = 4789
+		}
+		if ws.VtepMAC == "" {
+			ws.VtepMAC = GenerateWorkspaceVtepMAC(m.cfg.NodeID, ws.VNI)
+		}
+		peers := make(map[string]Peer, len(ws.Peers))
+		for _, p := range ws.Peers {
+			if p.NodeID == m.cfg.NodeID {
+				continue
+			}
+			peers[p.NodeID] = p
+		}
+		next[ws.WorkspaceID] = &simWorkspacePlane{
+			spec:      ws,
+			vxlanName: fmt.Sprintf("vxlan.%d", ws.VNI),
+			peers:     peers,
+		}
 	}
-	m.peers = next
+	m.workspaces = next
 	return nil
 }
 
-func (m *SimulatedManager) AttachContainer(replicaID, overlayIP, subnetCIDR, gatewayIP string) (*ContainerEndpoint, error) {
+func (m *SimulatedManager) AttachContainer(workspaceID, replicaID, overlayIP, subnetCIDR, gatewayIP string) (*ContainerEndpoint, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	plane, ok := m.workspaces[workspaceID]
+	if !ok {
+		for _, p := range m.workspaces {
+			plane = p
+			workspaceID = p.spec.WorkspaceID
+			break
+		}
+	}
+	var vni uint32
+	if plane != nil {
+		vni = plane.spec.VNI
+	}
 
 	short := ShortID(replicaID)
 	ep := &ContainerEndpoint{
+		WorkspaceID:   workspaceID,
+		VNI:           vni,
 		ReplicaID:     replicaID,
 		OverlayIP:     overlayIP,
 		SubnetCIDR:    subnetCIDR,
@@ -102,59 +125,101 @@ func (m *SimulatedManager) Inspect() *model.VXLANInspection {
 	defer m.mu.RUnlock()
 
 	insp := &model.VXLANInspection{
-		NodeID:         m.cfg.NodeID,
-		Driver:         m.Driver(),
-		BridgeName:     m.cfg.BridgeName,
-		VXLANInterface: m.vxlanName,
-		VNI:            m.cfg.VNI,
-		UDPPort:        m.cfg.UDPPort,
-		UnderlayIP:     m.cfg.UnderlayIP,
-		VtepMAC:        m.cfg.VtepMAC,
-		SubnetCIDR:     m.cfg.SubnetCIDR,
-		GatewayIP:      m.cfg.GatewayIP,
-		MTU:            m.cfg.MTU,
-		FDBEntries:     make([]model.VXLANFDBEntry, 0, len(m.peers)),
-		Routes:         make([]model.VXLANRouteEntry, 0, len(m.peers)+1),
-		VethPairs:      make([]model.VXLANVethEntry, 0, len(m.veths)),
+		NodeID:     m.cfg.NodeID,
+		Driver:     m.Driver(),
+		UnderlayIP: m.cfg.UnderlayIP,
+		MTU:        m.cfg.MTU,
+		FDBEntries: make([]model.VXLANFDBEntry, 0),
+		Routes:     make([]model.VXLANRouteEntry, 0),
+		VethPairs:  make([]model.VXLANVethEntry, 0, len(m.veths)),
+		Workspaces: make([]model.WorkspaceVXLANState, 0, len(m.workspaces)),
 	}
 
-	insp.Routes = append(insp.Routes, model.VXLANRouteEntry{
-		DestinationCIDR: m.cfg.SubnetCIDR,
-		Gateway:         "direct",
-		InterfaceName:   m.cfg.BridgeName,
-		Protocol:        "kernel",
-	})
-
-	peerList := make([]Peer, 0, len(m.peers))
-	for _, p := range m.peers {
-		peerList = append(peerList, p)
+	planes := make([]*simWorkspacePlane, 0, len(m.workspaces))
+	for _, p := range m.workspaces {
+		planes = append(planes, p)
 	}
-	sort.Slice(peerList, func(i, j int) bool { return peerList[i].NodeID < peerList[j].NodeID })
+	sort.Slice(planes, func(i, j int) bool { return planes[i].spec.VNI < planes[j].spec.VNI })
 
-	for _, p := range peerList {
-		insp.FDBEntries = append(insp.FDBEntries, model.VXLANFDBEntry{
-			MACAddress:    p.VtepMAC,
-			DstUnderlayIP: p.UnderlayIP,
-			PeerNodeID:    p.NodeID,
-			PeerSubnet:    p.SubnetCIDR,
-		})
-		insp.Routes = append(insp.Routes, model.VXLANRouteEntry{
-			DestinationCIDR: p.SubnetCIDR,
-			Gateway:         p.GatewayIP,
-			InterfaceName:   m.vxlanName,
-			Protocol:        "vxlan-static",
-		})
-	}
+	for idx, plane := range planes {
+		wsState := model.WorkspaceVXLANState{
+			WorkspaceID:    plane.spec.WorkspaceID,
+			WorkspaceName:  plane.spec.WorkspaceName,
+			BridgeName:     plane.spec.BridgeName,
+			VXLANInterface: plane.vxlanName,
+			VNI:            plane.spec.VNI,
+			UDPPort:        plane.spec.UDPPort,
+			VtepMAC:        plane.spec.VtepMAC,
+			NetworkCIDR:    plane.spec.NetworkCIDR,
+			SubnetCIDR:     plane.spec.SubnetCIDR,
+			GatewayIP:      plane.spec.GatewayIP,
+			MTU:            m.cfg.MTU,
+			FDBEntries:     make([]model.VXLANFDBEntry, 0, len(plane.peers)),
+			Routes:         make([]model.VXLANRouteEntry, 0, len(plane.peers)+1),
+			VethPairs:      make([]model.VXLANVethEntry, 0),
+		}
 
-	for _, v := range m.veths {
-		insp.VethPairs = append(insp.VethPairs, model.VXLANVethEntry{
-			HostVeth:      v.HostVeth,
-			ContainerVeth: v.ContainerVeth,
-			ReplicaID:     v.ReplicaID,
-			OverlayIP:     v.OverlayIP,
-			MACAddress:    v.MACAddress,
-			NetnsPath:     v.NetnsPath,
-		})
+		localRoute := model.VXLANRouteEntry{
+			DestinationCIDR: plane.spec.SubnetCIDR,
+			Gateway:         "direct",
+			InterfaceName:   plane.spec.BridgeName,
+			Protocol:        "kernel",
+		}
+		wsState.Routes = append(wsState.Routes, localRoute)
+		insp.Routes = append(insp.Routes, localRoute)
+
+		peerList := make([]Peer, 0, len(plane.peers))
+		for _, p := range plane.peers {
+			peerList = append(peerList, p)
+		}
+		sort.Slice(peerList, func(i, j int) bool { return peerList[i].NodeID < peerList[j].NodeID })
+
+		for _, p := range peerList {
+			fdb := model.VXLANFDBEntry{
+				MACAddress:    p.VtepMAC,
+				DstUnderlayIP: p.UnderlayIP,
+				PeerNodeID:    p.NodeID,
+				PeerSubnet:    p.SubnetCIDR,
+			}
+			rt := model.VXLANRouteEntry{
+				DestinationCIDR: p.SubnetCIDR,
+				Gateway:         p.GatewayIP,
+				InterfaceName:   plane.vxlanName,
+				Protocol:        "vxlan-static",
+			}
+			wsState.FDBEntries = append(wsState.FDBEntries, fdb)
+			wsState.Routes = append(wsState.Routes, rt)
+			insp.FDBEntries = append(insp.FDBEntries, fdb)
+			insp.Routes = append(insp.Routes, rt)
+		}
+
+		for _, v := range m.veths {
+			if v.WorkspaceID == plane.spec.WorkspaceID {
+				ve := model.VXLANVethEntry{
+					HostVeth:      v.HostVeth,
+					ContainerVeth: v.ContainerVeth,
+					ReplicaID:     v.ReplicaID,
+					OverlayIP:     v.OverlayIP,
+					MACAddress:    v.MACAddress,
+					NetnsPath:     v.NetnsPath,
+					WorkspaceID:   v.WorkspaceID,
+					VNI:           v.VNI,
+				}
+				wsState.VethPairs = append(wsState.VethPairs, ve)
+				insp.VethPairs = append(insp.VethPairs, ve)
+			}
+		}
+
+		if idx == 0 {
+			insp.BridgeName = wsState.BridgeName
+			insp.VXLANInterface = wsState.VXLANInterface
+			insp.VNI = wsState.VNI
+			insp.UDPPort = wsState.UDPPort
+			insp.VtepMAC = wsState.VtepMAC
+			insp.SubnetCIDR = wsState.SubnetCIDR
+			insp.GatewayIP = wsState.GatewayIP
+		}
+		insp.Workspaces = append(insp.Workspaces, wsState)
 	}
 	return insp
 }

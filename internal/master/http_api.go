@@ -34,9 +34,10 @@ func (s *Server) buildHTTPHandler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/nodes/{id}", s.handleDeleteNode)
 	mux.HandleFunc("GET /api/v1/nodes/{id}/vxlan", s.handleInspectVXLAN)
 
-	// Projects
+	// Projects / Workspaces
 	mux.HandleFunc("GET /api/v1/projects", s.handleListProjects)
 	mux.HandleFunc("POST /api/v1/projects", s.handleCreateProject)
+	mux.HandleFunc("DELETE /api/v1/projects/{id}", s.handleDeleteProject)
 
 	// Services
 	mux.HandleFunc("GET /api/v1/services", s.handleListServices)
@@ -147,6 +148,7 @@ func (s *Server) handleGetCluster(w http.ResponseWriter, r *http.Request) {
 		"total_nodes":       len(nodes),
 		"total_workers":     totalWorkers,
 		"online_workers":    onlineWorkers,
+		"total_workspaces":  len(s.store.ListProjects()),
 		"total_services":    len(services),
 		"running_services":  runningServices,
 		"running_replicas":  runningReplicas,
@@ -203,7 +205,7 @@ func (s *Server) handleInspectVXLAN(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, insp)
 }
 
-// --- Projects ---
+// --- Projects / Workspaces ---
 
 func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.store.ListProjects())
@@ -213,22 +215,38 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
+		NetworkCIDR string `json:"network_cidr"`
+		VNI         uint32 `json:"vni"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Name) == "" {
-		writeErr(w, http.StatusBadRequest, "name is required")
+		writeErr(w, http.StatusBadRequest, "workspace name is required")
 		return
 	}
-	p := &model.Project{
-		ID:          "proj-" + uuid.NewString()[:8],
+	p, err := s.store.CreateProject(&model.Project{
+		ID:          "ws-" + uuid.NewString()[:8],
 		Name:        strings.TrimSpace(body.Name),
 		Description: strings.TrimSpace(body.Description),
+		NetworkCIDR: strings.TrimSpace(body.NetworkCIDR),
+		VNI:         body.VNI,
 		CreatedAt:   time.Now().UTC(),
-	}
-	if err := s.store.CreateProject(p); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// Immediately provision the new workspace's isolated VXLAN VNI & bridge on all worker nodes!
+	go s.BroadcastVXLANPeers()
 	writeJSON(w, http.StatusCreated, p)
+}
+
+func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.store.DeleteProject(id); err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	go s.BroadcastVXLANPeers()
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
 // --- Services ---

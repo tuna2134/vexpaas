@@ -14,6 +14,7 @@ export interface ClusterSummary {
   total_nodes: number;
   total_workers: number;
   online_workers: number;
+  total_workspaces: number;
   total_services: number;
   running_services: number;
   running_replicas: number;
@@ -40,6 +41,7 @@ export interface ClusterNode {
   subnet_cidr: string;
   gateway_ip: string;
   subnet_octet: number;
+  workspace_subnets?: Record<string, string>;
   runtime_driver: string;
   vxlan_driver: string;
   builder_driver: string;
@@ -55,6 +57,9 @@ export interface Project {
   id: string;
   name: string;
   description: string;
+  vni: number;
+  network_cidr: string;
+  bridge_name: string;
   created_at: string;
 }
 
@@ -77,6 +82,8 @@ export interface BuildConfig {
 export interface Replica {
   id: string;
   service_id: string;
+  workspace_id?: string;
+  vni?: number;
   node_id: string;
   node_host: string;
   container_id: string;
@@ -93,6 +100,8 @@ export interface Replica {
 export interface Service {
   id: string;
   project_id: string;
+  workspace_vni?: number;
+  workspace_cidr?: string;
   name: string;
   domain: string;
   source_type: "image" | "dockerfile";
@@ -134,6 +143,48 @@ export interface LogEntry {
   timestamp_ms: number;
 }
 
+export interface VXLANFDBEntry {
+  mac_address: string;
+  dst_underlay_ip: string;
+  peer_node_id: string;
+  peer_subnet: string;
+}
+
+export interface VXLANRouteEntry {
+  destination_cidr: string;
+  gateway: string;
+  interface_name: string;
+  protocol: string;
+}
+
+export interface VXLANVethEntry {
+  host_veth: string;
+  container_veth: string;
+  replica_id: string;
+  overlay_ip: string;
+  mac_address: string;
+  netns_path: string;
+  workspace_id?: string;
+  vni?: number;
+}
+
+export interface WorkspaceVXLANState {
+  workspace_id: string;
+  workspace_name: string;
+  bridge_name: string;
+  vxlan_interface: string;
+  vni: number;
+  udp_port: number;
+  vtep_mac: string;
+  network_cidr: string;
+  subnet_cidr: string;
+  gateway_ip: string;
+  mtu: number;
+  fdb_entries: VXLANFDBEntry[];
+  routes: VXLANRouteEntry[];
+  veth_pairs: VXLANVethEntry[];
+}
+
 export interface VXLANInspection {
   node_id: string;
   driver: string;
@@ -146,24 +197,8 @@ export interface VXLANInspection {
   subnet_cidr: string;
   gateway_ip: string;
   mtu: number;
-  fdb_entries: {
-    mac_address: string;
-    dst_underlay_ip: string;
-    peer_node_id: string;
-    peer_subnet: string;
-  }[];
-  routes: {
-    destination_cidr: string;
-    gateway: string;
-    interface_name: string;
-    protocol: string;
-  }[];
-  veth_pairs: {
-    host_veth: string;
-    container_veth: string;
-    replica_id: string;
-    overlay_ip: string;
-    mac_address: string;
-    netns_path: string;
-  }[];
+  fdb_entries: VXLANFDBEntry[];
+  routes: VXLANRouteEntry[];
+  veth_pairs: VXLANVethEntry[];
+  workspaces?: WorkspaceVXLANState[];
 }

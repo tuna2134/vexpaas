@@ -4,6 +4,7 @@ import { Box, Button, Flex, HStack, Text, VStack } from "@chakra-ui/react";
 import {
   Activity,
   Boxes,
+  Layers,
   Network,
   Plus,
   Server,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import type { ClusterSummary } from "@/lib/types";
 
-export type NavView = "overview" | "services" | "nodes" | "settings";
+export type NavView = "overview" | "workspaces" | "services" | "nodes" | "settings";
 
 interface SidebarProps {
   activeView: NavView;
@@ -22,6 +23,7 @@ interface SidebarProps {
 
 const NAV_ITEMS: { id: NavView; label: string; icon: typeof Activity }[] = [
   { id: "overview", label: "Overview", icon: Activity },
+  { id: "workspaces", label: "Workspaces", icon: Layers },
   { id: "services", label: "Services", icon: Boxes },
   { id: "nodes", label: "Nodes & VXLAN", icon: Server },
   { id: "settings", label: "Settings", icon: Settings },

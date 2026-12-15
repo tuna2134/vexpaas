@@ -61,8 +61,9 @@ func (s *controlPlaneServer) RegisterNode(ctx context.Context, req *clusterv1.Re
 		node.ID, node.UnderlayIP, node.SubnetCIDR, node.GatewayIP, node.VtepMAC)
 
 	peers := s.master.buildVXLANPeersProto(node.ID)
+	workspaces := s.master.buildWorkspaceNetworksProto(node.ID)
 
-	// Fan out updated VXLAN peer table to all already-connected workers asynchronously
+	// Fan out updated per-workspace VXLAN peer tables to all connected workers asynchronously
 	go s.master.BroadcastVXLANPeers()
 
 	return &clusterv1.RegisterNodeResponse{
@@ -74,6 +75,7 @@ func (s *controlPlaneServer) RegisterNode(ctx context.Context, req *clusterv1.Re
 		VxlanPort:       cfg.VXLANPort,
 		Peers:           peers,
 		VtepMac:         node.VtepMAC,
+		Workspaces:      workspaces,
 	}, nil
 }
 
@@ -103,6 +105,8 @@ func (s *controlPlaneServer) Heartbeat(ctx context.Context, req *clusterv1.Heart
 		s.master.store.UpdateServiceReplica(c.ServiceId, &model.Replica{
 			ID:          c.ReplicaId,
 			ServiceID:   c.ServiceId,
+			WorkspaceID: c.WorkspaceId,
+			VNI:         c.Vni,
 			NodeID:      req.NodeId,
 			NodeHost:    nodeHost,
 			ContainerID: c.ContainerId,
@@ -134,15 +138,16 @@ func (s *controlPlaneServer) WatchCommands(req *clusterv1.WatchCommandsRequest, 
 
 	log.Printf("[master] WatchCommands stream opened for node %s", nodeID)
 
-	// Immediately sync VXLAN peers when stream connects
+	// Immediately sync all per-workspace VXLAN networks when stream connects
 	cfg := s.master.store.GetClusterConfig()
 	_ = stream.Send(&clusterv1.NodeCommand{
 		CommandId: fmt.Sprintf("vxlan-init-%d", time.Now().UnixNano()),
 		Payload: &clusterv1.NodeCommand_SyncVxlanPeers{
 			SyncVxlanPeers: &clusterv1.SyncVXLANPeersCommand{
-				Vni:       cfg.VNI,
-				VxlanPort: cfg.VXLANPort,
-				Peers:     s.master.buildVXLANPeersProto(nodeID),
+				Vni:        cfg.VNI,
+				VxlanPort:  cfg.VXLANPort,
+				Peers:      s.master.buildVXLANPeersProto(nodeID),
+				Workspaces: s.master.buildWorkspaceNetworksProto(nodeID),
 			},
 		},
 	})

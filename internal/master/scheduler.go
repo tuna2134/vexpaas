@@ -13,6 +13,8 @@ import (
 
 	clusterv1 "github.com/vexpaas/vexpaas/gen/cluster/v1"
 	"github.com/vexpaas/vexpaas/internal/model"
+	"github.com/vexpaas/vexpaas/internal/network/vxlan"
+	"github.com/vexpaas/vexpaas/internal/store"
 )
 
 func (s *Server) buildVXLANPeersProto(excludeNodeID string) []*clusterv1.VXLANPeer {
@@ -37,7 +39,60 @@ func (s *Server) buildVXLANPeersProto(excludeNodeID string) []*clusterv1.VXLANPe
 	return peers
 }
 
-// BroadcastVXLANPeers pushes the latest VXLAN VTEP mesh peer table to all connected workers.
+// buildWorkspaceNetworksProto computes every workspace's isolated VXLAN spec and remote peer table for targetNodeID.
+func (s *Server) buildWorkspaceNetworksProto(targetNodeID string) []*clusterv1.WorkspaceNetwork {
+	cfg := s.store.GetClusterConfig()
+	targetNode, ok := s.store.GetNode(targetNodeID)
+	if !ok {
+		return nil
+	}
+	workspaces := s.store.ListProjects()
+	nodes := s.store.ListNodes()
+
+	out := make([]*clusterv1.WorkspaceNetwork, 0, len(workspaces))
+	for _, ws := range workspaces {
+		nodeSub, nodeGW, err := store.ComputeNodeWorkspaceSubnet(ws, targetNode.SubnetOctet)
+		if err != nil {
+			continue
+		}
+		peers := make([]*clusterv1.VXLANPeer, 0, len(nodes))
+		for _, n := range nodes {
+			if n.ID == targetNodeID {
+				continue
+			}
+			peerSub, peerGW, err := store.ComputeNodeWorkspaceSubnet(ws, n.SubnetOctet)
+			if err != nil {
+				continue
+			}
+			peers = append(peers, &clusterv1.VXLANPeer{
+				NodeId:     n.ID,
+				Hostname:   n.Hostname,
+				UnderlayIp: n.UnderlayIP,
+				VtepMac:    vxlan.GenerateWorkspaceVtepMAC(n.ID, ws.VNI),
+				SubnetCidr: peerSub,
+				GatewayIp:  peerGW,
+				Vni:        ws.VNI,
+				VxlanPort:  cfg.VXLANPort,
+			})
+		}
+
+		out = append(out, &clusterv1.WorkspaceNetwork{
+			WorkspaceId:    ws.ID,
+			WorkspaceName:  ws.Name,
+			Vni:            ws.VNI,
+			VxlanPort:      cfg.VXLANPort,
+			NetworkCidr:    ws.NetworkCIDR,
+			NodeSubnetCidr: nodeSub,
+			NodeGatewayIp:  nodeGW,
+			BridgeName:     ws.BridgeName,
+			VtepMac:        vxlan.GenerateWorkspaceVtepMAC(targetNodeID, ws.VNI),
+			Peers:          peers,
+		})
+	}
+	return out
+}
+
+// BroadcastVXLANPeers pushes all isolated workspace VXLAN networks & peer tables to every connected worker.
 func (s *Server) BroadcastVXLANPeers() {
 	cfg := s.store.GetClusterConfig()
 	s.streamsMu.RLock()
@@ -52,9 +107,10 @@ func (s *Server) BroadcastVXLANPeers() {
 			CommandId: fmt.Sprintf("vxlan-sync-%d", time.Now().UnixNano()),
 			Payload: &clusterv1.NodeCommand_SyncVxlanPeers{
 				SyncVxlanPeers: &clusterv1.SyncVXLANPeersCommand{
-					Vni:       cfg.VNI,
-					VxlanPort: cfg.VXLANPort,
-					Peers:     s.buildVXLANPeersProto(id),
+					Vni:        cfg.VNI,
+					VxlanPort:  cfg.VXLANPort,
+					Peers:      s.buildVXLANPeersProto(id),
+					Workspaces: s.buildWorkspaceNetworksProto(id),
 				},
 			},
 		}
@@ -75,7 +131,6 @@ func (s *Server) healthyWorkerNodes() []*model.Node {
 			}
 		}
 	}
-	// Balance by existing container count (VXLAN veth count), then CPU usage
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].VXLANVethCount != out[j].VXLANVethCount {
 			return out[i].VXLANVethCount < out[j].VXLANVethCount
@@ -109,10 +164,13 @@ func (s *Server) pickNodesForReplicas(count int, pinnedNodeID string) ([]*model.
 	return res, nil
 }
 
-// DeployService schedules either a container image deployment or a Dockerfile build+deploy across workers.
+// DeployService schedules either a container image deployment or a Dockerfile build+deploy inside its workspace's VXLAN.
 func (s *Server) DeployService(svc *model.Service, trigger string) (*model.Deployment, error) {
 	if svc.Replicas <= 0 {
 		svc.Replicas = 1
+	}
+	if svc.ProjectID == "" {
+		svc.ProjectID = "proj-default"
 	}
 
 	targetNodes, err := s.pickNodesForReplicas(svc.Replicas, svc.TargetNodeID)
@@ -130,10 +188,12 @@ func (s *Server) DeployService(svc *model.Service, trigger string) (*model.Deplo
 					ReplicaId:   old.ID,
 					ContainerId: old.ContainerID,
 					OverlayIp:   old.OverlayIP,
+					WorkspaceId: svc.ProjectID,
+					Vni:         old.VNI,
 				},
 			},
 		})
-		s.store.ReleaseOverlayIP(old.OverlayIP)
+		s.store.ReleaseOverlayIP(svc.ProjectID, old.OverlayIP)
 	}
 	svc.Instances = nil
 
@@ -149,6 +209,7 @@ func (s *Server) DeployService(svc *model.Service, trigger string) (*model.Deplo
 	if err := s.store.SaveService(svc); err != nil {
 		return nil, err
 	}
+	svc, _ = s.store.GetService(svc.ID)
 
 	dep := &model.Deployment{
 		ID:          deployID,
@@ -171,7 +232,7 @@ func (s *Server) DeployService(svc *model.Service, trigger string) (*model.Deplo
 		ServiceID: svc.ID,
 		NodeID:    "master",
 		Stream:    "system",
-		Line:      fmt.Sprintf("[scheduler] deployment %s initiated for %s (%s, replicas=%d)", deployID, svc.Name, svc.SourceType, svc.Replicas),
+		Line:      fmt.Sprintf("[scheduler] deployment %s initiated for %s (workspace=%s VNI=%d, %s, replicas=%d)", deployID, svc.Name, svc.ProjectID, svc.WorkspaceVNI, svc.SourceType, svc.Replicas),
 	})
 
 	if svc.SourceType == model.SourceDockerfile {
@@ -180,20 +241,22 @@ func (s *Server) DeployService(svc *model.Service, trigger string) (*model.Deplo
 		}
 		builderNode := targetNodes[0]
 		firstReplicaID := fmt.Sprintf("%s-%s", svc.Name, uuid.NewString()[:6])
-		overlayIP, subnet, gw, err := s.store.AllocateOverlayIP(builderNode.ID, firstReplicaID)
+		overlayIP, subnet, gw, vni, err := s.store.AllocateOverlayIP(svc.ProjectID, builderNode.ID, firstReplicaID)
 		if err != nil {
 			return nil, err
 		}
 
 		s.store.UpdateServiceReplica(svc.ID, &model.Replica{
-			ID:        firstReplicaID,
-			ServiceID: svc.ID,
-			NodeID:    builderNode.ID,
-			NodeHost:  builderNode.Hostname,
-			Image:     imageRef,
-			OverlayIP: overlayIP,
-			Status:    "building",
-			UpdatedAt: time.Now().UTC(),
+			ID:          firstReplicaID,
+			ServiceID:   svc.ID,
+			WorkspaceID: svc.ProjectID,
+			VNI:         vni,
+			NodeID:      builderNode.ID,
+			NodeHost:    builderNode.Hostname,
+			Image:       imageRef,
+			OverlayIP:   overlayIP,
+			Status:      "building",
+			UpdatedAt:   time.Now().UTC(),
 		})
 
 		s.store.AppendLog(model.LogEntry{
@@ -201,10 +264,9 @@ func (s *Server) DeployService(svc *model.Service, trigger string) (*model.Deplo
 			ServiceID: svc.ID,
 			NodeID:    "master",
 			Stream:    "build",
-			Line:      fmt.Sprintf("[scheduler] dispatched Dockerfile build to %s (overlay IP %s in %s)", builderNode.ID, overlayIP, subnet),
+			Line:      fmt.Sprintf("[scheduler] dispatched Dockerfile build to %s (workspace=%s VNI=%d overlay=%s in %s)", builderNode.ID, svc.ProjectID, vni, overlayIP, subnet),
 		})
 
-		// Track extra replicas to launch once build succeeds
 		if len(targetNodes) > 1 {
 			s.pendingMu.Lock()
 			s.pendingExtraNodes[deployID] = targetNodes[1:]
@@ -227,7 +289,7 @@ func (s *Server) DeployService(svc *model.Service, trigger string) (*model.Deplo
 					InlineDockerfile: svc.BuildConfig.InlineDockerfile,
 					ContextFiles:     svc.BuildConfig.ContextFiles,
 					BuildArgs:        svc.BuildConfig.BuildArgs,
-					DeployAfterBuild: buildDeployProto(svc, firstReplicaID, imageRef, overlayIP, subnet, gw),
+					DeployAfterBuild: buildDeployProto(svc, firstReplicaID, imageRef, overlayIP, subnet, gw, vni),
 				},
 			},
 		}
@@ -237,7 +299,6 @@ func (s *Server) DeployService(svc *model.Service, trigger string) (*model.Deplo
 		return dep, nil
 	}
 
-	// Container Image deployment across all selected worker nodes
 	for _, node := range targetNodes {
 		if err := s.scheduleSingleReplica(svc, dep.ID, node, imageRef); err != nil {
 			log.Printf("[master] schedule replica on %s failed: %v", node.ID, err)
@@ -248,20 +309,22 @@ func (s *Server) DeployService(svc *model.Service, trigger string) (*model.Deplo
 
 func (s *Server) scheduleSingleReplica(svc *model.Service, deployID string, node *model.Node, imageRef string) error {
 	replicaID := fmt.Sprintf("%s-%s", svc.Name, uuid.NewString()[:6])
-	overlayIP, subnet, gw, err := s.store.AllocateOverlayIP(node.ID, replicaID)
+	overlayIP, subnet, gw, vni, err := s.store.AllocateOverlayIP(svc.ProjectID, node.ID, replicaID)
 	if err != nil {
 		return err
 	}
 
 	s.store.UpdateServiceReplica(svc.ID, &model.Replica{
-		ID:        replicaID,
-		ServiceID: svc.ID,
-		NodeID:    node.ID,
-		NodeHost:  node.Hostname,
-		Image:     imageRef,
-		OverlayIP: overlayIP,
-		Status:    "pulling",
-		UpdatedAt: time.Now().UTC(),
+		ID:          replicaID,
+		ServiceID:   svc.ID,
+		WorkspaceID: svc.ProjectID,
+		VNI:         vni,
+		NodeID:      node.ID,
+		NodeHost:    node.Hostname,
+		Image:       imageRef,
+		OverlayIP:   overlayIP,
+		Status:      "pulling",
+		UpdatedAt:   time.Now().UTC(),
 	})
 
 	s.store.AppendLog(model.LogEntry{
@@ -269,14 +332,14 @@ func (s *Server) scheduleSingleReplica(svc *model.Service, deployID string, node
 		ServiceID: svc.ID,
 		NodeID:    "master",
 		Stream:    "system",
-		Line:      fmt.Sprintf("[scheduler] scheduled replica %s -> node=%s overlay_ip=%s subnet=%s", replicaID, node.ID, overlayIP, subnet),
+		Line:      fmt.Sprintf("[scheduler] scheduled replica %s -> node=%s workspace=%s VNI=%d overlay_ip=%s subnet=%s", replicaID, node.ID, svc.ProjectID, vni, overlayIP, subnet),
 	})
 
 	return s.sendCommand(node.ID, &clusterv1.NodeCommand{
 		CommandId:    "deploy-" + uuid.NewString()[:8],
 		DeploymentId: deployID,
 		Payload: &clusterv1.NodeCommand_DeployContainer{
-			DeployContainer: buildDeployProto(svc, replicaID, imageRef, overlayIP, subnet, gw),
+			DeployContainer: buildDeployProto(svc, replicaID, imageRef, overlayIP, subnet, gw, vni),
 		},
 	})
 }
@@ -291,10 +354,12 @@ func (s *Server) StopService(svc *model.Service) error {
 					ReplicaId:   inst.ID,
 					ContainerId: inst.ContainerID,
 					OverlayIp:   inst.OverlayIP,
+					WorkspaceId: svc.ProjectID,
+					Vni:         inst.VNI,
 				},
 			},
 		})
-		s.store.ReleaseOverlayIP(inst.OverlayIP)
+		s.store.ReleaseOverlayIP(svc.ProjectID, inst.OverlayIP)
 	}
 	svc.Instances = nil
 	svc.Status = model.StatusStopped
@@ -336,6 +401,8 @@ func (s *Server) ScaleService(svc *model.Service, desired int) (*model.Service, 
 						ReplicaId:   inst.ID,
 						ContainerId: inst.ContainerID,
 						OverlayIp:   inst.OverlayIP,
+						WorkspaceId: svc.ProjectID,
+						Vni:         inst.VNI,
 					},
 				},
 			})
@@ -364,6 +431,8 @@ func (s *Server) handleCommandResult(res *clusterv1.CommandResult) {
 			s.store.UpdateServiceReplica(res.ServiceId, &model.Replica{
 				ID:          res.ReplicaId,
 				ServiceID:   res.ServiceId,
+				WorkspaceID: res.WorkspaceId,
+				VNI:         res.Vni,
 				NodeID:      res.NodeId,
 				NodeHost:    nodeHost,
 				ContainerID: res.ContainerId,
@@ -380,7 +449,6 @@ func (s *Server) handleCommandResult(res *clusterv1.CommandResult) {
 			_ = s.store.SaveService(svc)
 		}
 
-		// If this was a Dockerfile build with additional replicas queued, fan them out now!
 		s.pendingMu.Lock()
 		extraNodes := s.pendingExtraNodes[res.DeploymentId]
 		delete(s.pendingExtraNodes, res.DeploymentId)
@@ -404,23 +472,24 @@ func (s *Server) handleCommandResult(res *clusterv1.CommandResult) {
 				ServiceID: res.ServiceId,
 				NodeID:    res.NodeId,
 				Stream:    "system",
-				Line:      fmt.Sprintf("[master] replica %s running on %s (overlay_ip=%s, pid=%d)", res.ReplicaId, res.NodeId, res.OverlayIp, res.Pid),
+				Line:      fmt.Sprintf("[master] replica %s running on %s (VNI=%d overlay_ip=%s pid=%d)", res.ReplicaId, res.NodeId, res.Vni, res.OverlayIp, res.Pid),
 			})
 		}
 		return
 	}
 
-	// Failure path
 	if res.ReplicaId != "" {
 		s.store.UpdateServiceReplica(res.ServiceId, &model.Replica{
-			ID:        res.ReplicaId,
-			ServiceID: res.ServiceId,
-			NodeID:    res.NodeId,
-			NodeHost:  nodeHost,
-			OverlayIP: res.OverlayIp,
-			Status:    "failed",
-			Message:   res.ErrorMessage,
-			UpdatedAt: now,
+			ID:          res.ReplicaId,
+			ServiceID:   res.ServiceId,
+			WorkspaceID: res.WorkspaceId,
+			VNI:         res.Vni,
+			NodeID:      res.NodeId,
+			NodeHost:    nodeHost,
+			OverlayIP:   res.OverlayIp,
+			Status:      "failed",
+			Message:     res.ErrorMessage,
+			UpdatedAt:   now,
 		})
 	}
 	if svc, ok := s.store.GetService(res.ServiceId); ok {
@@ -443,7 +512,7 @@ func (s *Server) handleCommandResult(res *clusterv1.CommandResult) {
 	}
 }
 
-// InspectNodeVXLAN dials the target worker node's WorkerService via gRPC to inspect live VXLAN state.
+// InspectNodeVXLAN dials the target worker's WorkerService via gRPC and returns per-workspace VXLAN state.
 func (s *Server) InspectNodeVXLAN(ctx context.Context, nodeID string) (*model.VXLANInspection, error) {
 	node, ok := s.store.GetNode(nodeID)
 	if !ok {
@@ -451,39 +520,82 @@ func (s *Server) InspectNodeVXLAN(ctx context.Context, nodeID string) (*model.VX
 	}
 	if node.Role == "master" {
 		cfg := s.store.GetClusterConfig()
-		peers := s.store.ListNodes()
+		wsList := s.store.ListProjects()
+		nodes := s.store.ListNodes()
+
 		insp := &model.VXLANInspection{
-			NodeID:         node.ID,
-			Driver:         "control-plane",
-			BridgeName:     "vexpaas0",
-			VXLANInterface: fmt.Sprintf("vxlan.%d", cfg.VNI),
-			VNI:            cfg.VNI,
-			UDPPort:        cfg.VXLANPort,
-			UnderlayIP:     node.UnderlayIP,
-			VtepMAC:        node.VtepMAC,
-			SubnetCIDR:     node.SubnetCIDR,
-			GatewayIP:      node.GatewayIP,
-			MTU:            1450,
-			FDBEntries:     []model.VXLANFDBEntry{},
-			Routes:         []model.VXLANRouteEntry{},
-			VethPairs:      []model.VXLANVethEntry{},
+			NodeID:     node.ID,
+			Driver:     "control-plane",
+			UnderlayIP: node.UnderlayIP,
+			MTU:        1450,
+			FDBEntries: []model.VXLANFDBEntry{},
+			Routes:     []model.VXLANRouteEntry{},
+			VethPairs:  []model.VXLANVethEntry{},
+			Workspaces: make([]model.WorkspaceVXLANState, 0, len(wsList)),
 		}
-		for _, p := range peers {
-			if p.ID == node.ID {
+		for idx, ws := range wsList {
+			sub, gw, err := store.ComputeNodeWorkspaceSubnet(ws, node.SubnetOctet)
+			if err != nil {
 				continue
 			}
-			insp.FDBEntries = append(insp.FDBEntries, model.VXLANFDBEntry{
-				MACAddress:    p.VtepMAC,
-				DstUnderlayIP: p.UnderlayIP,
-				PeerNodeID:    p.ID,
-				PeerSubnet:    p.SubnetCIDR,
-			})
-			insp.Routes = append(insp.Routes, model.VXLANRouteEntry{
-				DestinationCIDR: p.SubnetCIDR,
-				Gateway:         p.GatewayIP,
-				InterfaceName:   insp.VXLANInterface,
-				Protocol:        "vxlan-static",
-			})
+			vxName := fmt.Sprintf("vxlan.%d", ws.VNI)
+			vtepMAC := vxlan.GenerateWorkspaceVtepMAC(node.ID, ws.VNI)
+			wsState := model.WorkspaceVXLANState{
+				WorkspaceID:    ws.ID,
+				WorkspaceName:  ws.Name,
+				BridgeName:     ws.BridgeName,
+				VXLANInterface: vxName,
+				VNI:            ws.VNI,
+				UDPPort:        cfg.VXLANPort,
+				VtepMAC:        vtepMAC,
+				NetworkCIDR:    ws.NetworkCIDR,
+				SubnetCIDR:     sub,
+				GatewayIP:      gw,
+				MTU:            1450,
+				FDBEntries:     []model.VXLANFDBEntry{},
+				Routes: []model.VXLANRouteEntry{{
+					DestinationCIDR: sub,
+					Gateway:         "direct",
+					InterfaceName:   ws.BridgeName,
+					Protocol:        "kernel",
+				}},
+				VethPairs: []model.VXLANVethEntry{},
+			}
+			for _, p := range nodes {
+				if p.ID == node.ID {
+					continue
+				}
+				pSub, pGW, err := store.ComputeNodeWorkspaceSubnet(ws, p.SubnetOctet)
+				if err != nil {
+					continue
+				}
+				fdb := model.VXLANFDBEntry{
+					MACAddress:    vxlan.GenerateWorkspaceVtepMAC(p.ID, ws.VNI),
+					DstUnderlayIP: p.UnderlayIP,
+					PeerNodeID:    p.ID,
+					PeerSubnet:    pSub,
+				}
+				rt := model.VXLANRouteEntry{
+					DestinationCIDR: pSub,
+					Gateway:         pGW,
+					InterfaceName:   vxName,
+					Protocol:        "vxlan-static",
+				}
+				wsState.FDBEntries = append(wsState.FDBEntries, fdb)
+				wsState.Routes = append(wsState.Routes, rt)
+				insp.FDBEntries = append(insp.FDBEntries, fdb)
+				insp.Routes = append(insp.Routes, rt)
+			}
+			if idx == 0 {
+				insp.BridgeName = wsState.BridgeName
+				insp.VXLANInterface = wsState.VXLANInterface
+				insp.VNI = wsState.VNI
+				insp.UDPPort = wsState.UDPPort
+				insp.VtepMAC = wsState.VtepMAC
+				insp.SubnetCIDR = wsState.SubnetCIDR
+				insp.GatewayIP = wsState.GatewayIP
+			}
+			insp.Workspaces = append(insp.Workspaces, wsState)
 		}
 		return insp, nil
 	}
@@ -519,40 +631,76 @@ func (s *Server) InspectNodeVXLAN(ctx context.Context, nodeID string) (*model.VX
 		SubnetCIDR:     resp.SubnetCidr,
 		GatewayIP:      resp.GatewayIp,
 		MTU:            resp.Mtu,
-		FDBEntries:     make([]model.VXLANFDBEntry, 0, len(resp.FdbEntries)),
-		Routes:         make([]model.VXLANRouteEntry, 0, len(resp.Routes)),
-		VethPairs:      make([]model.VXLANVethEntry, 0, len(resp.VethPairs)),
+		FDBEntries:     protoFDBToModel(resp.FdbEntries),
+		Routes:         protoRoutesToModel(resp.Routes),
+		VethPairs:      protoVethsToModel(resp.VethPairs),
+		Workspaces:     make([]model.WorkspaceVXLANState, 0, len(resp.Workspaces)),
 	}
-	for _, f := range resp.FdbEntries {
-		insp.FDBEntries = append(insp.FDBEntries, model.VXLANFDBEntry{
+	for _, w := range resp.Workspaces {
+		insp.Workspaces = append(insp.Workspaces, model.WorkspaceVXLANState{
+			WorkspaceID:    w.WorkspaceId,
+			WorkspaceName:  w.WorkspaceName,
+			BridgeName:     w.BridgeName,
+			VXLANInterface: w.VxlanInterface,
+			VNI:            w.Vni,
+			UDPPort:        w.UdpPort,
+			VtepMAC:        w.VtepMac,
+			NetworkCIDR:    w.NetworkCidr,
+			SubnetCIDR:     w.SubnetCidr,
+			GatewayIP:      w.GatewayIp,
+			MTU:            w.Mtu,
+			FDBEntries:     protoFDBToModel(w.FdbEntries),
+			Routes:         protoRoutesToModel(w.Routes),
+			VethPairs:      protoVethsToModel(w.VethPairs),
+		})
+	}
+	return insp, nil
+}
+
+func protoFDBToModel(in []*clusterv1.FDBEntry) []model.VXLANFDBEntry {
+	out := make([]model.VXLANFDBEntry, 0, len(in))
+	for _, f := range in {
+		out = append(out, model.VXLANFDBEntry{
 			MACAddress:    f.MacAddress,
 			DstUnderlayIP: f.DstUnderlayIp,
 			PeerNodeID:    f.PeerNodeId,
 			PeerSubnet:    f.PeerSubnet,
 		})
 	}
-	for _, r := range resp.Routes {
-		insp.Routes = append(insp.Routes, model.VXLANRouteEntry{
+	return out
+}
+
+func protoRoutesToModel(in []*clusterv1.RouteEntry) []model.VXLANRouteEntry {
+	out := make([]model.VXLANRouteEntry, 0, len(in))
+	for _, r := range in {
+		out = append(out, model.VXLANRouteEntry{
 			DestinationCIDR: r.DestinationCidr,
 			Gateway:         r.Gateway,
 			InterfaceName:   r.InterfaceName,
 			Protocol:        r.Protocol,
 		})
 	}
-	for _, v := range resp.VethPairs {
-		insp.VethPairs = append(insp.VethPairs, model.VXLANVethEntry{
+	return out
+}
+
+func protoVethsToModel(in []*clusterv1.VethEntry) []model.VXLANVethEntry {
+	out := make([]model.VXLANVethEntry, 0, len(in))
+	for _, v := range in {
+		out = append(out, model.VXLANVethEntry{
 			HostVeth:      v.HostVeth,
 			ContainerVeth: v.ContainerVeth,
 			ReplicaID:     v.ReplicaId,
 			OverlayIP:     v.OverlayIp,
 			MACAddress:    v.MacAddress,
 			NetnsPath:     v.NetnsPath,
+			WorkspaceID:   v.WorkspaceId,
+			VNI:           v.Vni,
 		})
 	}
-	return insp, nil
+	return out
 }
 
-func buildDeployProto(svc *model.Service, replicaID, imageRef, overlayIP, subnet, gw string) *clusterv1.DeployContainerCommand {
+func buildDeployProto(svc *model.Service, replicaID, imageRef, overlayIP, subnet, gw string, vni uint32) *clusterv1.DeployContainerCommand {
 	ports := make([]*clusterv1.PortMapping, 0, len(svc.Ports))
 	for _, p := range svc.Ports {
 		proto := p.Protocol
@@ -578,5 +726,7 @@ func buildDeployProto(svc *model.Service, replicaID, imageRef, overlayIP, subnet
 		Command:       svc.Command,
 		MemoryLimitMb: svc.MemoryLimitMB,
 		CpuLimit:      svc.CPULimit,
+		WorkspaceId:   svc.ProjectID,
+		Vni:           vni,
 	}
 }

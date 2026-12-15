@@ -36,8 +36,8 @@ type Config struct {
 	Labels           map[string]string
 }
 
-// Agent runs on each worker node: connects to Master via gRPC, configures VXLAN
-// overlay networking, runs containerd containers, and builds Dockerfiles.
+// Agent runs on each worker node: connects to Master via gRPC, configures isolated
+// per-workspace VXLAN overlay networks, runs containerd containers, and builds Dockerfiles.
 type Agent struct {
 	cfg     Config
 	vxlan   vxlan.Manager
@@ -48,13 +48,19 @@ type Agent struct {
 	client clusterv1.ControlPlaneServiceClient
 	server *grpc.Server
 
-	logMu       sync.Mutex
-	logStream   clusterv1.ControlPlaneService_StreamContainerLogsClient
-	vtepMAC     string
-	subnetCIDR  string
-	gatewayIP   string
-	vni         uint32
-	vxlanPort   int32
+	logMu      sync.Mutex
+	logStream  clusterv1.ControlPlaneService_StreamContainerLogsClient
+	vtepMAC    string
+	subnetCIDR string
+	gatewayIP  string
+	vni        uint32
+	vxlanPort  int32
+
+	metaMu      sync.RWMutex
+	replicaMeta map[string]struct {
+		workspaceID string
+		vni         uint32
+	}
 }
 
 func NewAgent(cfg Config) (*Agent, error) {
@@ -85,7 +91,6 @@ func NewAgent(cfg Config) (*Agent, error) {
 		vx = vxlan.NewSimulatedManager()
 		rt = ctrd.NewMockRuntime()
 	} else {
-		// Try real Linux Netlink VXLAN; fall back cleanly if non-root / no CAP_NET_ADMIN.
 		if os.Geteuid() == 0 {
 			vx = vxlan.NewLinuxManager()
 		} else {
@@ -112,6 +117,10 @@ func NewAgent(cfg Config) (*Agent, error) {
 		runtime: rt,
 		builder: builder.New(bDriver, ""),
 		vtepMAC: vxlan.GenerateVtepMAC(cfg.NodeID),
+		replicaMeta: make(map[string]struct {
+			workspaceID string
+			vni         uint32
+		}),
 	}
 
 	a.runtime.SetLogHandler(func(replicaID, serviceID string, line ctrd.LogLine) {
@@ -129,7 +138,6 @@ func NewAgent(cfg Config) (*Agent, error) {
 }
 
 func (a *Agent) Run(ctx context.Context) error {
-	// 1. Start WorkerService gRPC server so Master can inspect VXLAN and pull logs directly.
 	lis, err := net.Listen("tcp", a.cfg.ListenGRPCAddr)
 	if err != nil {
 		return fmt.Errorf("listen worker grpc %s: %w", a.cfg.ListenGRPCAddr, err)
@@ -144,7 +152,6 @@ func (a *Agent) Run(ctx context.Context) error {
 	}()
 	defer a.server.GracefulStop()
 
-	// 2. Dial Master ControlPlaneService via gRPC.
 	conn, err := grpc.NewClient(a.cfg.MasterGRPCAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return fmt.Errorf("dial master %s: %w", a.cfg.MasterGRPCAddr, err)
@@ -153,12 +160,10 @@ func (a *Agent) Run(ctx context.Context) error {
 	defer conn.Close()
 	a.client = clusterv1.NewControlPlaneServiceClient(conn)
 
-	// 3. Register with Master (with retry) and initialize VXLAN overlay network.
 	if err := a.registerWithRetry(ctx); err != nil {
 		return err
 	}
 
-	// 4. Start heartbeat loop & command watch loop.
 	go a.heartbeatLoop(ctx)
 	return a.watchCommandsLoop(ctx)
 }
@@ -187,39 +192,27 @@ func (a *Agent) registerWithRetry(ctx context.Context) error {
 				a.vtepMAC = resp.VtepMac
 			}
 
-			err = a.vxlan.Init(vxlan.Config{
+			baseCfg := vxlan.Config{
 				NodeID:        a.cfg.NodeID,
 				UnderlayIface: a.cfg.UnderlayIface,
 				UnderlayIP:    a.cfg.UnderlayIP,
-				VtepMAC:       a.vtepMAC,
-				BridgeName:    "vexpaas0",
-				VNI:           a.vni,
-				UDPPort:       a.vxlanPort,
-				SubnetCIDR:    a.subnetCIDR,
-				GatewayIP:     a.gatewayIP,
-			})
-			if err != nil {
+			}
+			if err := a.vxlan.Init(baseCfg); err != nil {
 				log.Printf("[worker:%s] netlink VXLAN init failed (%v), falling back to simulated VXLAN", a.cfg.NodeID, err)
 				a.vxlan = vxlan.NewSimulatedManager()
-				_ = a.vxlan.Init(vxlan.Config{
-					NodeID:     a.cfg.NodeID,
-					UnderlayIP: a.cfg.UnderlayIP,
-					VtepMAC:    a.vtepMAC,
-					BridgeName: "vexpaas0",
-					VNI:        a.vni,
-					UDPPort:    a.vxlanPort,
-					SubnetCIDR: a.subnetCIDR,
-					GatewayIP:  a.gatewayIP,
-				})
+				_ = a.vxlan.Init(baseCfg)
 			}
 
-			peers := protoPeersToVXLAN(resp.Peers)
-			if err := a.vxlan.SyncPeers(peers); err != nil {
-				log.Printf("[worker:%s] initial VXLAN peer sync warning: %v", a.cfg.NodeID, err)
+			wsSpecs := protoWorkspacesToVXLAN(resp.Workspaces, resp)
+			if err := a.vxlan.SyncWorkspaces(wsSpecs); err != nil {
+				log.Printf("[worker:%s] netlink SyncWorkspaces failed (%v), falling back to simulated VXLAN", a.cfg.NodeID, err)
+				a.vxlan = vxlan.NewSimulatedManager()
+				_ = a.vxlan.Init(baseCfg)
+				_ = a.vxlan.SyncWorkspaces(wsSpecs)
 			}
 
-			log.Printf("[worker:%s] registered with master! subnet=%s gw=%s vni=%d peers=%d drivers=(vxlan:%s, runtime:%s, builder:%s)",
-				a.cfg.NodeID, a.subnetCIDR, a.gatewayIP, a.vni, len(peers), a.vxlan.Driver(), a.runtime.Driver(), a.builder.Driver())
+			log.Printf("[worker:%s] registered with master! workspaces=%d primary_subnet=%s drivers=(vxlan:%s, runtime:%s, builder:%s)",
+				a.cfg.NodeID, len(wsSpecs), a.subnetCIDR, a.vxlan.Driver(), a.runtime.Driver(), a.builder.Driver())
 			return nil
 		}
 
@@ -242,7 +235,9 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		case <-ticker.C:
 			containers := a.runtime.ListContainers()
 			reports := make([]*clusterv1.ContainerStatusReport, 0, len(containers))
+			a.metaMu.RLock()
 			for _, c := range containers {
+				meta := a.replicaMeta[c.ReplicaID]
 				reports = append(reports, &clusterv1.ContainerStatusReport{
 					ReplicaId:   c.ReplicaID,
 					ServiceId:   c.ServiceID,
@@ -254,8 +249,12 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 					Message:     c.Message,
 					CpuPercent:  c.CPUPercent,
 					MemoryMb:    c.MemoryMB,
+					WorkspaceId: meta.workspaceID,
+					Vni:         meta.vni,
 				})
 			}
+			a.metaMu.RUnlock()
+
 			insp := a.vxlan.Inspect()
 			_, err := a.client.Heartbeat(ctx, &clusterv1.HeartbeatRequest{
 				NodeId:          a.cfg.NodeID,
@@ -309,12 +308,11 @@ func (a *Agent) watchCommandsLoop(ctx context.Context) error {
 func (a *Agent) handleCommand(ctx context.Context, cmd *clusterv1.NodeCommand) {
 	switch p := cmd.Payload.(type) {
 	case *clusterv1.NodeCommand_SyncVxlanPeers:
-		peers := protoPeersToVXLAN(p.SyncVxlanPeers.Peers)
-		err := a.vxlan.SyncPeers(peers)
-		if err != nil {
-			log.Printf("[worker:%s] SyncVXLANPeers error: %v", a.cfg.NodeID, err)
+		wsSpecs := protoWorkspacesFromSync(p.SyncVxlanPeers, a.subnetCIDR, a.gatewayIP, a.vtepMAC)
+		if err := a.vxlan.SyncWorkspaces(wsSpecs); err != nil {
+			log.Printf("[worker:%s] SyncWorkspaces error: %v", a.cfg.NodeID, err)
 		} else {
-			log.Printf("[worker:%s] synced VXLAN mesh (%d remote peers, VNI=%d)", a.cfg.NodeID, len(peers), p.SyncVxlanPeers.Vni)
+			log.Printf("[worker:%s] synced %d isolated workspace VXLAN network(s)", a.cfg.NodeID, len(wsSpecs))
 		}
 
 	case *clusterv1.NodeCommand_DeployContainer:
@@ -329,9 +327,9 @@ func (a *Agent) handleCommand(ctx context.Context, cmd *clusterv1.NodeCommand) {
 }
 
 func (a *Agent) execDeployContainer(ctx context.Context, cmdID, deployID string, req *clusterv1.DeployContainerCommand) {
-	log.Printf("[worker:%s] deploying replica %s (image=%s, overlay_ip=%s)", a.cfg.NodeID, req.ReplicaId, req.Image, req.OverlayIp)
+	log.Printf("[worker:%s] deploying replica %s (workspace=%s VNI=%d image=%s overlay_ip=%s)",
+		a.cfg.NodeID, req.ReplicaId, req.WorkspaceId, req.Vni, req.Image, req.OverlayIp)
 
-	// 1. Pull/verify image in containerd
 	resolvedImg, err := a.runtime.PullImage(ctx, req.Image, func(msg string) {
 		a.sendBuildLog(ctx, deployID, req.ServiceId, msg)
 	})
@@ -342,14 +340,16 @@ func (a *Agent) execDeployContainer(ctx context.Context, cmdID, deployID string,
 			DeploymentId: deployID,
 			ServiceId:    req.ServiceId,
 			ReplicaId:    req.ReplicaId,
+			WorkspaceId:  req.WorkspaceId,
+			Vni:          req.Vni,
 			Success:      false,
 			ErrorMessage: fmt.Sprintf("pull image failed: %v", err),
 		})
 		return
 	}
 
-	// 2. Attach container network namespace + veth pair to VXLAN bridge
-	ep, err := a.vxlan.AttachContainer(req.ReplicaId, req.OverlayIp, req.SubnetCidr, req.GatewayIp)
+	// Attach container network namespace + veth pair specifically to this workspace's isolated VXLAN bridge
+	ep, err := a.vxlan.AttachContainer(req.WorkspaceId, req.ReplicaId, req.OverlayIp, req.SubnetCidr, req.GatewayIp)
 	if err != nil {
 		a.reportResult(ctx, &clusterv1.CommandResult{
 			CommandId:    cmdID,
@@ -357,8 +357,10 @@ func (a *Agent) execDeployContainer(ctx context.Context, cmdID, deployID string,
 			DeploymentId: deployID,
 			ServiceId:    req.ServiceId,
 			ReplicaId:    req.ReplicaId,
+			WorkspaceId:  req.WorkspaceId,
+			Vni:          req.Vni,
 			Success:      false,
-			ErrorMessage: fmt.Sprintf("attach VXLAN netns failed: %v", err),
+			ErrorMessage: fmt.Sprintf("attach workspace VXLAN netns failed: %v", err),
 		})
 		return
 	}
@@ -368,7 +370,6 @@ func (a *Agent) execDeployContainer(ctx context.Context, cmdID, deployID string,
 		ports = append(ports, pm.ContainerPort)
 	}
 
-	// 3. Start container via containerd inside that VXLAN netns
 	info, err := a.runtime.StartContainer(ctx, ctrd.ContainerSpec{
 		ReplicaID:     req.ReplicaId,
 		ServiceID:     req.ServiceId,
@@ -390,11 +391,20 @@ func (a *Agent) execDeployContainer(ctx context.Context, cmdID, deployID string,
 			DeploymentId: deployID,
 			ServiceId:    req.ServiceId,
 			ReplicaId:    req.ReplicaId,
+			WorkspaceId:  req.WorkspaceId,
+			Vni:          req.Vni,
 			Success:      false,
 			ErrorMessage: fmt.Sprintf("start container failed: %v", err),
 		})
 		return
 	}
+
+	a.metaMu.Lock()
+	a.replicaMeta[req.ReplicaId] = struct {
+		workspaceID string
+		vni         uint32
+	}{workspaceID: req.WorkspaceId, vni: ep.VNI}
+	a.metaMu.Unlock()
 
 	a.reportResult(ctx, &clusterv1.CommandResult{
 		CommandId:    cmdID,
@@ -402,6 +412,8 @@ func (a *Agent) execDeployContainer(ctx context.Context, cmdID, deployID string,
 		DeploymentId: deployID,
 		ServiceId:    req.ServiceId,
 		ReplicaId:    req.ReplicaId,
+		WorkspaceId:  req.WorkspaceId,
+		Vni:          ep.VNI,
 		Success:      true,
 		ContainerId:  info.ContainerID,
 		BuiltImage:   info.Image,
@@ -414,12 +426,18 @@ func (a *Agent) execStopContainer(ctx context.Context, cmdID, deployID string, r
 	log.Printf("[worker:%s] stopping replica %s", a.cfg.NodeID, req.ReplicaId)
 	_ = a.runtime.StopContainer(ctx, req.ReplicaId)
 	_ = a.vxlan.DetachContainer(req.ReplicaId)
+	a.metaMu.Lock()
+	delete(a.replicaMeta, req.ReplicaId)
+	a.metaMu.Unlock()
+
 	a.reportResult(ctx, &clusterv1.CommandResult{
 		CommandId:    cmdID,
 		NodeId:       a.cfg.NodeID,
 		DeploymentId: deployID,
 		ServiceId:    req.ServiceId,
 		ReplicaId:    req.ReplicaId,
+		WorkspaceId:  req.WorkspaceId,
+		Vni:          req.Vni,
 		Success:      true,
 	})
 }
@@ -427,7 +445,6 @@ func (a *Agent) execStopContainer(ctx context.Context, cmdID, deployID string, r
 func (a *Agent) execBuildAndDeploy(ctx context.Context, cmdID, deployID string, req *clusterv1.BuildAndDeployCommand) {
 	log.Printf("[worker:%s] building Dockerfile for %s -> %s", a.cfg.NodeID, req.ServiceName, req.ImageTag)
 
-	// Open gRPC client-streaming channel for real-time build logs
 	logStream, err := a.client.StreamBuildLogs(ctx)
 	if err != nil {
 		log.Printf("[worker:%s] StreamBuildLogs error: %v", a.cfg.NodeID, err)
@@ -474,7 +491,6 @@ func (a *Agent) execBuildAndDeploy(ctx context.Context, cmdID, deployID string, 
 		return
 	}
 
-	// Import built OCI tarball directly into containerd content store
 	if res.OCITarPath != "" {
 		sendLog(fmt.Sprintf("[containerd] importing built OCI archive %s as %s...", res.OCITarPath, res.ImageTag))
 		if f, err := os.Open(res.OCITarPath); err == nil {
@@ -566,6 +582,56 @@ func protoPeersToVXLAN(peers []*clusterv1.VXLANPeer) []vxlan.Peer {
 		})
 	}
 	return out
+}
+
+func protoWorkspacesToVXLAN(list []*clusterv1.WorkspaceNetwork, fallback *clusterv1.RegisterNodeResponse) []vxlan.WorkspaceSpec {
+	if len(list) == 0 && fallback != nil {
+		return []vxlan.WorkspaceSpec{{
+			WorkspaceID:   "proj-default",
+			WorkspaceName: "Production",
+			VNI:           fallback.Vni,
+			UDPPort:       fallback.VxlanPort,
+			NetworkCIDR:   fallback.ClusterCidr,
+			SubnetCIDR:    fallback.AllocatedSubnet,
+			GatewayIP:     fallback.GatewayIp,
+			BridgeName:    fmt.Sprintf("vxpbr%d", fallback.Vni),
+			VtepMAC:       fallback.VtepMac,
+			Peers:         protoPeersToVXLAN(fallback.Peers),
+		}}
+	}
+	out := make([]vxlan.WorkspaceSpec, 0, len(list))
+	for _, w := range list {
+		out = append(out, vxlan.WorkspaceSpec{
+			WorkspaceID:   w.WorkspaceId,
+			WorkspaceName: w.WorkspaceName,
+			VNI:           w.Vni,
+			UDPPort:       w.VxlanPort,
+			NetworkCIDR:   w.NetworkCidr,
+			SubnetCIDR:    w.NodeSubnetCidr,
+			GatewayIP:     w.NodeGatewayIp,
+			BridgeName:    w.BridgeName,
+			VtepMAC:       w.VtepMac,
+			Peers:         protoPeersToVXLAN(w.Peers),
+		})
+	}
+	return out
+}
+
+func protoWorkspacesFromSync(cmd *clusterv1.SyncVXLANPeersCommand, fallbackSub, fallbackGW, fallbackMAC string) []vxlan.WorkspaceSpec {
+	if len(cmd.Workspaces) == 0 {
+		return []vxlan.WorkspaceSpec{{
+			WorkspaceID:   "proj-default",
+			WorkspaceName: "Production",
+			VNI:           cmd.Vni,
+			UDPPort:       cmd.VxlanPort,
+			SubnetCIDR:    fallbackSub,
+			GatewayIP:     fallbackGW,
+			BridgeName:    fmt.Sprintf("vxpbr%d", cmd.Vni),
+			VtepMAC:       fallbackMAC,
+			Peers:         protoPeersToVXLAN(cmd.Peers),
+		}}
+	}
+	return protoWorkspacesToVXLAN(cmd.Workspaces, nil)
 }
 
 func collectNodeResources() *clusterv1.NodeResources {

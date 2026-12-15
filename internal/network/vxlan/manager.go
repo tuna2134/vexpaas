@@ -8,7 +8,7 @@ import (
 	"github.com/vexpaas/vexpaas/internal/model"
 )
 
-// Peer represents a remote cluster node participating in the VXLAN overlay mesh.
+// Peer represents a remote cluster node participating in a workspace's VXLAN overlay mesh.
 type Peer struct {
 	NodeID     string
 	Hostname   string
@@ -20,23 +20,33 @@ type Peer struct {
 	UDPPort    int32
 }
 
-// Config configures the local node's VXLAN VTEP and container bridge.
+// Config configures base node-level VXLAN settings.
 type Config struct {
-	NodeID          string
-	UnderlayIface   string // optional; auto-detected from UnderlayIP if empty
-	UnderlayIP      string
-	VtepMAC         string
-	BridgeName      string // default "vexpaas0"
-	VNI             uint32 // default 4200
-	UDPPort         int32  // default 4789
-	SubnetCIDR      string // e.g., "10.240.1.0/24"
-	GatewayIP       string // e.g., "10.240.1.1"
-	MTU             int32  // default 1450 (1500 - 50 bytes VXLAN overhead)
-	NetnsBaseDir    string // default "/var/run/netns"
+	NodeID        string
+	UnderlayIface string // optional; auto-detected from UnderlayIP if empty
+	UnderlayIP    string
+	MTU           int32  // default 1450 (1500 - 50 bytes VXLAN overhead)
+	NetnsBaseDir  string // default "/var/run/netns"
+}
+
+// WorkspaceSpec defines an isolated per-workspace VXLAN overlay network on this node.
+type WorkspaceSpec struct {
+	WorkspaceID   string
+	WorkspaceName string
+	VNI           uint32
+	UDPPort       int32
+	NetworkCIDR   string // e.g., "10.241.0.0/16"
+	SubnetCIDR    string // e.g., "10.241.2.0/24"
+	GatewayIP     string // e.g., "10.241.2.1"
+	BridgeName    string // e.g., "vxpbr4201"
+	VtepMAC       string
+	Peers         []Peer
 }
 
 // ContainerEndpoint describes the VXLAN-attached network namespace & veth allocated to a container.
 type ContainerEndpoint struct {
+	WorkspaceID   string
+	VNI           uint32
 	ReplicaID     string
 	OverlayIP     string
 	SubnetCIDR    string
@@ -47,12 +57,14 @@ type ContainerEndpoint struct {
 	NetnsPath     string
 }
 
-// Manager abstracts the VXLAN overlay data plane (real Linux Netlink vs simulated).
+// Manager abstracts a multi-workspace VXLAN overlay data plane (real Linux Netlink vs simulated).
+// Each workspace receives its own Linux bridge (vxpbr<VNI>), VXLAN VTEP (vxlan.<VNI>),
+// isolated FDB table, and L3 subnet routes.
 type Manager interface {
 	Driver() string
 	Init(cfg Config) error
-	SyncPeers(peers []Peer) error
-	AttachContainer(replicaID, overlayIP, subnetCIDR, gatewayIP string) (*ContainerEndpoint, error)
+	SyncWorkspaces(workspaces []WorkspaceSpec) error
+	AttachContainer(workspaceID, replicaID, overlayIP, subnetCIDR, gatewayIP string) (*ContainerEndpoint, error)
 	DetachContainer(replicaID string) error
 	Inspect() *model.VXLANInspection
 	Close() error
@@ -61,7 +73,13 @@ type Manager interface {
 // GenerateVtepMAC creates a deterministic locally-administered unicast MAC for a node.
 func GenerateVtepMAC(nodeID string) string {
 	h := sha256.Sum256([]byte("vexpaas-vtep:" + nodeID))
-	// Set locally administered bit (0x02), clear multicast bit (0x01)
+	b0 := (h[0] | 0x02) & 0xfe
+	return fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", b0, h[1], h[2], h[3], h[4], h[5])
+}
+
+// GenerateWorkspaceVtepMAC creates a deterministic unique VTEP MAC per (nodeID, VNI) pair.
+func GenerateWorkspaceVtepMAC(nodeID string, vni uint32) string {
+	h := sha256.Sum256([]byte(fmt.Sprintf("vexpaas-vtep:%s:%d", nodeID, vni)))
 	b0 := (h[0] | 0x02) & 0xfe
 	return fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", b0, h[1], h[2], h[3], h[4], h[5])
 }

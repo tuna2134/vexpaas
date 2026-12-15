@@ -16,12 +16,13 @@ import {
   FileCode2,
   Network,
 } from "lucide-react";
-import type { ClusterNode, ClusterSummary, Deployment, Service } from "@/lib/types";
+import type { ClusterNode, ClusterSummary, Deployment, Project, Service } from "@/lib/types";
 import { StatusBadge } from "./StatusBadge";
 
 interface TopologyViewProps {
   cluster: ClusterSummary | null;
   nodes: ClusterNode[];
+  projects: Project[];
   services: Service[];
   deployments: Deployment[];
   onInspectVXLAN: (nodeId: string) => void;
@@ -32,6 +33,7 @@ interface TopologyViewProps {
 export function TopologyView({
   cluster,
   nodes,
+  projects,
   services,
   deployments,
   onInspectVXLAN,
@@ -40,7 +42,7 @@ export function TopologyView({
 }: TopologyViewProps) {
   const replicasByNode = new Map<
     string,
-    { service: Service; overlayIp: string; replicaId: string; status: string }[]
+    { service: Service; overlayIp: string; vni?: number; replicaId: string; status: string }[]
   >();
   for (const svc of services) {
     for (const inst of svc.instances || []) {
@@ -48,6 +50,7 @@ export function TopologyView({
       list.push({
         service: svc,
         overlayIp: inst.overlay_ip,
+        vni: inst.vni || svc.workspace_vni,
         replicaId: inst.id,
         status: inst.status,
       });
@@ -71,7 +74,7 @@ export function TopologyView({
             {cluster?.config.cluster_name || "vexpaas-cluster"}
           </Heading>
           <Text fontSize="sm" color="#7E8FA8" mt={1}>
-            gRPC control plane · VXLAN L2/L3 overlay mesh · containerd runtime
+            gRPC control plane · per-workspace isolated VXLAN overlays · containerd runtime
           </Text>
         </Box>
         <Button
@@ -98,6 +101,12 @@ export function TopologyView({
           sub="gRPC WatchCommands"
         />
         <StatItem
+          label="Workspace VXLANs"
+          value={`${projects.length}`}
+          sub={projects.map((p) => `VNI ${p.vni}`).join(" · ") || "VNI 4200"}
+          withDivider
+        />
+        <StatItem
           label="Services"
           value={`${cluster?.running_services ?? 0} / ${cluster?.total_services ?? 0}`}
           sub="Running / Total"
@@ -106,14 +115,7 @@ export function TopologyView({
         <StatItem
           label="Containers"
           value={`${cluster?.running_replicas ?? 0}`}
-          sub="Attached to VXLAN"
-          withDivider
-        />
-        <StatItem
-          label="Overlay CIDR"
-          value={cluster?.config.cluster_cidr || "10.240.0.0/16"}
-          sub={`VNI ${cluster?.config.vni ?? 4200} · UDP :${cluster?.config.vxlan_port ?? 4789}`}
-          mono
+          sub={`UDP :${cluster?.config.vxlan_port ?? 4789} · MTU 1450`}
           withDivider
         />
       </Flex>
@@ -128,7 +130,7 @@ export function TopologyView({
             </Heading>
           </HStack>
           <Text fontSize="xs" fontFamily="var(--font-mono)" color="#64748B">
-            dev vxlan.{cluster?.config.vni ?? 4200} · bridge vexpaas0 · MTU 1450 · gRPC {cluster?.master_grpc_addr}
+            {projects.length} isolated VXLAN overlay{projects.length === 1 ? "" : "s"} · gRPC {cluster?.master_grpc_addr}
           </Text>
         </Flex>
 
@@ -138,8 +140,8 @@ export function TopologyView({
               <Box as="tr" borderBottom="1px solid #1A2233">
                 <Box as="th" py={2.5} pr={4} fontWeight="600">Node</Box>
                 <Box as="th" py={2.5} px={3} fontWeight="600">Status</Box>
-                <Box as="th" py={2.5} px={3} fontWeight="600">Underlay / VXLAN Subnet</Box>
-                <Box as="th" py={2.5} px={3} fontWeight="600">VTEP &amp; Mesh</Box>
+                <Box as="th" py={2.5} px={3} fontWeight="600">Workspace VXLAN Subnets (/24)</Box>
+                <Box as="th" py={2.5} px={3} fontWeight="600">Underlay / Mesh</Box>
                 <Box as="th" py={2.5} px={3} fontWeight="600">Scheduled Containers</Box>
                 <Box as="th" py={2.5} pl={3} textAlign="right" fontWeight="600">VXLAN</Box>
               </Box>
@@ -179,16 +181,25 @@ export function TopologyView({
                     </Box>
 
                     <Box as="td" py={3.5} px={3} verticalAlign="top" fontFamily="var(--font-mono)">
-                      <Text color="#38BDF8" fontWeight="600">{node.subnet_cidr}</Text>
-                      <Text fontSize="11px" color="#64748B" mt={0.5}>underlay {node.underlay_ip}</Text>
+                      <VStack align="flex-start" gap={1}>
+                        {projects.map((ws) => (
+                          <HStack key={ws.id} gap={2} fontSize="11px" whiteSpace="nowrap">
+                            <Text color="#FBBF24">vxlan.{ws.vni}</Text>
+                            <Text color="#38BDF8" fontWeight="600">
+                              {node.workspace_subnets?.[ws.id] || node.subnet_cidr}
+                            </Text>
+                            <Text color="#64748B">({ws.name})</Text>
+                          </HStack>
+                        ))}
+                      </VStack>
                     </Box>
 
                     <Box as="td" py={3.5} px={3} verticalAlign="top" fontFamily="var(--font-mono)">
-                      <Text color="#CBD5E1">{node.vtep_mac}</Text>
+                      <Text color="#CBD5E1">{node.underlay_ip}</Text>
                       <Text fontSize="11px" color="#64748B" mt={0.5}>
                         {node.role === "master"
                           ? "control-plane"
-                          : `${node.vxlan_fdb_entries} FDB peers · ${node.vxlan_veth_count} veth`}
+                          : `${node.vxlan_fdb_entries} FDB · ${node.vxlan_veth_count} veth`}
                       </Text>
                     </Box>
 
@@ -208,6 +219,7 @@ export function TopologyView({
                               onClick={() => onSelectService(p.service)}
                               _hover={{ color: "#38BDF8" }}
                               color="#E2E8F0"
+                              whiteSpace="nowrap"
                             >
                               <Box
                                 w="6px"
@@ -219,6 +231,11 @@ export function TopologyView({
                               <Code bg="transparent" color="#38BDF8" fontSize="11px" px={0}>
                                 {p.overlayIp}
                               </Code>
+                              {p.vni ? (
+                                <Text fontSize="10px" fontFamily="var(--font-mono)" color="#64748B">
+                                  VNI {p.vni}
+                                </Text>
+                              ) : null}
                             </HStack>
                           ))}
                         </VStack>

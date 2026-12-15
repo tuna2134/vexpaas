@@ -8,7 +8,7 @@ option go_package = "github.com/vexpaas/vexpaas/gen/cluster/v1;clusterv1";
 // Worker nodes connect here to register, send heartbeats, receive commands,
 // and stream build/container logs.
 service ControlPlaneService {
-  // Worker joins the cluster and receives its VXLAN subnet allocation & peer list.
+  // Worker joins the cluster and receives its VXLAN subnet allocations & workspace networks.
   rpc RegisterNode(RegisterNodeRequest) returns (RegisterNodeResponse);
 
   // Periodic health & container status report from worker to master.
@@ -29,7 +29,7 @@ service ControlPlaneService {
 
 // WorkerService runs on each Worker node for direct Master -> Worker RPCs.
 service WorkerService {
-  // Inspect live VXLAN bridge, interface, FDB entries, routes, and veth pairs.
+  // Inspect live per-workspace VXLAN bridges, interfaces, FDB entries, routes, and veth pairs.
   rpc InspectVXLAN(InspectVXLANRequest) returns (InspectVXLANResponse);
 
   // Pull/stream recent and live logs for a specific container.
@@ -64,6 +64,20 @@ message VXLANPeer {
   int32 vxlan_port = 8;
 }
 
+// WorkspaceNetwork describes an isolated per-workspace VXLAN overlay network on a node.
+message WorkspaceNetwork {
+  string workspace_id = 1;
+  string workspace_name = 2;
+  uint32 vni = 3;
+  int32 vxlan_port = 4;
+  string network_cidr = 5;     // e.g., 10.241.0.0/16
+  string node_subnet_cidr = 6; // e.g., 10.241.2.0/24
+  string node_gateway_ip = 7;  // e.g., 10.241.2.1
+  string bridge_name = 8;      // e.g., vxpbr4201
+  string vtep_mac = 9;
+  repeated VXLANPeer peers = 10;
+}
+
 message RegisterNodeRequest {
   string node_id = 1;
   string hostname = 2;
@@ -87,6 +101,7 @@ message RegisterNodeResponse {
   int32 vxlan_port = 6;
   repeated VXLANPeer peers = 7;
   string vtep_mac = 8;
+  repeated WorkspaceNetwork workspaces = 9;
 }
 
 message ContainerStatusReport {
@@ -100,6 +115,8 @@ message ContainerStatusReport {
   string message = 8;
   double cpu_percent = 9;
   int64 memory_mb = 10;
+  string workspace_id = 11;
+  uint32 vni = 12;
 }
 
 message HeartbeatRequest {
@@ -134,6 +151,7 @@ message SyncVXLANPeersCommand {
   uint32 vni = 1;
   int32 vxlan_port = 2;
   repeated VXLANPeer peers = 3;
+  repeated WorkspaceNetwork workspaces = 4;
 }
 
 message PortMapping {
@@ -155,6 +173,8 @@ message DeployContainerCommand {
   repeated string command = 10;
   int64 memory_limit_mb = 11;
   double cpu_limit = 12;
+  string workspace_id = 13;
+  uint32 vni = 14;
 }
 
 message StopContainerCommand {
@@ -162,6 +182,8 @@ message StopContainerCommand {
   string replica_id = 2;
   string container_id = 3;
   string overlay_ip = 4;
+  string workspace_id = 5;
+  uint32 vni = 6;
 }
 
 message BuildAndDeployCommand {
@@ -193,6 +215,8 @@ message CommandResult {
   string built_image = 9;
   string overlay_ip = 10;
   int32 pid = 11;
+  string workspace_id = 12;
+  uint32 vni = 13;
 }
 
 message LogChunk {
@@ -206,6 +230,7 @@ message LogChunk {
 
 message InspectVXLANRequest {
   string node_id = 1;
+  string workspace_id = 2; // optional filter
 }
 
 message FDBEntry {
@@ -229,6 +254,25 @@ message VethEntry {
   string overlay_ip = 4;
   string mac_address = 5;
   string netns_path = 6;
+  string workspace_id = 7;
+  uint32 vni = 8;
+}
+
+message WorkspaceVXLANState {
+  string workspace_id = 1;
+  string workspace_name = 2;
+  string bridge_name = 3;
+  string vxlan_interface = 4;
+  uint32 vni = 5;
+  int32 udp_port = 6;
+  string vtep_mac = 7;
+  string network_cidr = 8;
+  string subnet_cidr = 9;
+  string gateway_ip = 10;
+  int32 mtu = 11;
+  repeated FDBEntry fdb_entries = 12;
+  repeated RouteEntry routes = 13;
+  repeated VethEntry veth_pairs = 14;
 }
 
 message InspectVXLANResponse {
@@ -246,6 +290,7 @@ message InspectVXLANResponse {
   repeated FDBEntry fdb_entries = 12;
   repeated RouteEntry routes = 13;
   repeated VethEntry veth_pairs = 14;
+  repeated WorkspaceVXLANState workspaces = 15;
 }
 
 message GetContainerLogsRequest {

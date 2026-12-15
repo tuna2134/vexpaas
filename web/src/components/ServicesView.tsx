@@ -29,6 +29,8 @@ import { StatusBadge } from "./StatusBadge";
 interface ServicesViewProps {
   services: Service[];
   projects: Project[];
+  workspaceFilter: string;
+  onChangeWorkspaceFilter: (id: string) => void;
   onRefresh: () => void;
   onSelectService: (svc: Service) => void;
   onOpenCreate: () => void;
@@ -37,16 +39,19 @@ interface ServicesViewProps {
 export function ServicesView({
   services,
   projects,
+  workspaceFilter,
+  onChangeWorkspaceFilter,
   onRefresh,
   onSelectService,
   onOpenCreate,
 }: ServicesViewProps) {
   const [query, setQuery] = useState("");
-  const [projectFilter, setProjectFilter] = useState("all");
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const projectMap = new Map(projects.map((p) => [p.id, p]));
+
   const filtered = services.filter((s) => {
-    if (projectFilter !== "all" && s.project_id !== projectFilter) return false;
+    if (workspaceFilter !== "all" && s.project_id !== workspaceFilter) return false;
     if (
       query.trim() &&
       !s.name.toLowerCase().includes(query.toLowerCase()) &&
@@ -83,7 +88,7 @@ export function ServicesView({
             Services
           </Heading>
           <Text fontSize="sm" color="#7E8FA8" mt={1}>
-            Container images and Dockerfile builds running on containerd across the VXLAN overlay.
+            Container images and Dockerfile builds isolated inside each workspace&apos;s VXLAN VNI overlay.
           </Text>
         </Box>
         <Button
@@ -123,13 +128,13 @@ export function ServicesView({
           />
         </HStack>
 
-        <HStack gap={1}>
+        <HStack gap={1} wrap="wrap">
           <Button
             size="xs"
             variant="ghost"
-            bg={projectFilter === "all" ? "#151D2E" : "transparent"}
-            color={projectFilter === "all" ? "#F8FAFC" : "#7E8FA8"}
-            onClick={() => setProjectFilter("all")}
+            bg={workspaceFilter === "all" ? "#151D2E" : "transparent"}
+            color={workspaceFilter === "all" ? "#F8FAFC" : "#7E8FA8"}
+            onClick={() => onChangeWorkspaceFilter("all")}
           >
             All ({services.length})
           </Button>
@@ -138,11 +143,11 @@ export function ServicesView({
               key={p.id}
               size="xs"
               variant="ghost"
-              bg={projectFilter === p.id ? "#151D2E" : "transparent"}
-              color={projectFilter === p.id ? "#F8FAFC" : "#7E8FA8"}
-              onClick={() => setProjectFilter(p.id)}
+              bg={workspaceFilter === p.id ? "#151D2E" : "transparent"}
+              color={workspaceFilter === p.id ? "#38BDF8" : "#7E8FA8"}
+              onClick={() => onChangeWorkspaceFilter(p.id)}
             >
-              {p.name}
+              {p.name} · VNI {p.vni}
             </Button>
           ))}
         </HStack>
@@ -152,7 +157,7 @@ export function ServicesView({
       {filtered.length === 0 ? (
         <Box py={12} textAlign="center" borderTop="1px solid #1A2233">
           <Text fontSize="sm" fontWeight="600" color="#CBD5E1">
-            No services deployed yet
+            No services in this workspace yet
           </Text>
           <Text fontSize="xs" color="#64748B" mt={1} mb={4}>
             Deploy an OCI container image or build directly from a Dockerfile.
@@ -168,14 +173,16 @@ export function ServicesView({
             <Box as="thead" color="#64748B" textAlign="left" fontSize="11px" textTransform="uppercase" letterSpacing="0.06em">
               <Box as="tr" borderBottom="1px solid #1A2233">
                 <Box as="th" py={2.5} pr={4} fontWeight="600">Service</Box>
+                <Box as="th" py={2.5} px={3} fontWeight="600">Workspace / VNI</Box>
                 <Box as="th" py={2.5} px={3} fontWeight="600">Status</Box>
                 <Box as="th" py={2.5} px={3} fontWeight="600">VXLAN Overlay Endpoints</Box>
-                <Box as="th" py={2.5} px={3} fontWeight="600">Replicas / Resources</Box>
+                <Box as="th" py={2.5} px={3} fontWeight="600">Replicas</Box>
                 <Box as="th" py={2.5} pl={3} textAlign="right" fontWeight="600">Actions</Box>
               </Box>
             </Box>
             <Box as="tbody">
               {filtered.map((svc) => {
+                const ws = projectMap.get(svc.project_id);
                 const runningCount = (svc.instances || []).filter((i) => i.status === "running").length;
                 const isBusy = busyId === svc.id;
                 return (
@@ -218,6 +225,15 @@ export function ServicesView({
                       </HStack>
                     </Box>
 
+                    <Box as="td" py={4} px={3} verticalAlign="top" fontFamily="var(--font-mono)" whiteSpace="nowrap">
+                      <Text color="#F8FAFC" fontWeight="600" fontFamily="var(--font-sans)">
+                        {ws?.name || svc.project_id}
+                      </Text>
+                      <Text fontSize="11px" color="#FBBF24" mt={0.5}>
+                        VNI {ws?.vni || svc.workspace_vni || 4200}
+                      </Text>
+                    </Box>
+
                     <Box as="td" py={4} px={3} verticalAlign="top">
                       <StatusBadge status={svc.status} />
                     </Box>
@@ -228,11 +244,12 @@ export function ServicesView({
                       ) : (
                         <VStack align="flex-start" gap={1}>
                           {svc.instances.map((inst) => (
-                            <HStack key={inst.id} gap={2} fontSize="11px">
+                            <HStack key={inst.id} gap={2} fontSize="11px" whiteSpace="nowrap">
                               <Box
                                 w="6px"
                                 h="6px"
                                 borderRadius="full"
+                                flexShrink={0}
                                 bg={inst.status === "running" ? "#10B981" : inst.status === "failed" ? "#F43F5E" : "#F59E0B"}
                               />
                               <Text color="#94A3B8">{inst.node_id}</Text>
@@ -245,12 +262,12 @@ export function ServicesView({
                       )}
                     </Box>
 
-                    <Box as="td" py={4} px={3} verticalAlign="top" fontFamily="var(--font-mono)">
+                    <Box as="td" py={4} px={3} verticalAlign="top" fontFamily="var(--font-mono)" whiteSpace="nowrap">
                       <Text color="#F8FAFC" fontWeight="600">
-                        {runningCount} / {svc.replicas} replicas
+                        {runningCount} / {svc.replicas}
                       </Text>
                       <Text fontSize="11px" color="#64748B" mt={0.5}>
-                        {svc.cpu_limit} vCPU · {svc.memory_limit_mb} MB
+                        {svc.cpu_limit}c · {svc.memory_limit_mb}MB
                       </Text>
                     </Box>
 

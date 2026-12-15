@@ -22,23 +22,23 @@ const (
 )
 
 type persistedState struct {
-	Cluster     model.ClusterConfig          `json:"cluster"`
-	Nodes       map[string]*model.Node       `json:"nodes"`
-	Projects    map[string]*model.Project    `json:"projects"`
-	Services    map[string]*model.Service    `json:"services"`
-	Deployments []*model.Deployment          `json:"deployments"`
-	AllocatedIP map[string]string            `json:"allocated_ip"` // ip -> replica_id
+	Cluster     model.ClusterConfig       `json:"cluster"`
+	Nodes       map[string]*model.Node    `json:"nodes"`
+	Projects    map[string]*model.Project `json:"projects"`
+	Services    map[string]*model.Service `json:"services"`
+	Deployments []*model.Deployment       `json:"deployments"`
+	AllocatedIP map[string]string         `json:"allocated_ip"` // "<workspaceID>:<ip>" -> replica_id
 }
 
-// Store provides thread-safe persistent cluster state, IPAM, and log ring buffers.
+// Store provides thread-safe persistent cluster state, per-workspace VXLAN IPAM, and log ring buffers.
 type Store struct {
 	mu       sync.RWMutex
 	filePath string
 	state    persistedState
 
-	logsMu   sync.RWMutex
-	logs     map[string][]model.LogEntry // targetID (deploymentID or serviceID) -> logs
-	logSubs  map[string]map[chan model.LogEntry]struct{}
+	logsMu  sync.RWMutex
+	logs    map[string][]model.LogEntry
+	logSubs map[string]map[chan model.LogEntry]struct{}
 }
 
 func New(dataDir string, clusterCIDR string, vni uint32, vxlanPort int32, joinToken string) (*Store, error) {
@@ -79,6 +79,9 @@ func New(dataDir string, clusterCIDR string, vni uint32, vxlanPort int32, joinTo
 		if joinToken != "" {
 			s.state.Cluster.JoinToken = joinToken
 		}
+		// Backfill per-workspace VNI / CIDR for migrated state files
+		s.ensureProjectNetworksLocked()
+		_ = s.saveLocked()
 	} else {
 		if joinToken == "" {
 			joinToken = GenerateToken(24)
@@ -103,7 +106,10 @@ func New(dataDir string, clusterCIDR string, vni uint32, vxlanPort int32, joinTo
 		defaultProj := &model.Project{
 			ID:          "proj-default",
 			Name:        "Production",
-			Description: "Default workspace for deployed applications and services",
+			Description: "Default workspace with dedicated VXLAN overlay network",
+			VNI:         vni,
+			NetworkCIDR: clusterCIDR,
+			BridgeName:  fmt.Sprintf("vxpbr%d", vni),
 			CreatedAt:   time.Now().UTC(),
 		}
 		s.state.Projects[defaultProj.ID] = defaultProj
@@ -113,6 +119,104 @@ func New(dataDir string, clusterCIDR string, vni uint32, vxlanPort int32, joinTo
 	}
 
 	return s, nil
+}
+
+func (s *Store) ensureProjectNetworksLocked() {
+	if len(s.state.Projects) == 0 {
+		vni := s.state.Cluster.VNI
+		if vni == 0 {
+			vni = 4200
+		}
+		cidr := s.state.Cluster.ClusterCIDR
+		if cidr == "" {
+			cidr = "10.240.0.0/16"
+		}
+		s.state.Projects["proj-default"] = &model.Project{
+			ID:          "proj-default",
+			Name:        "Production",
+			Description: "Default workspace with dedicated VXLAN overlay network",
+			VNI:         vni,
+			NetworkCIDR: cidr,
+			BridgeName:  fmt.Sprintf("vxpbr%d", vni),
+			CreatedAt:   time.Now().UTC(),
+		}
+		return
+	}
+	for _, p := range s.state.Projects {
+		if p.VNI == 0 {
+			p.VNI = s.nextAvailableVNILocked()
+		}
+		if p.NetworkCIDR == "" {
+			p.NetworkCIDR = s.nextAvailableWorkspaceCIDRLocked()
+		}
+		if p.BridgeName == "" {
+			p.BridgeName = fmt.Sprintf("vxpbr%d", p.VNI)
+		}
+	}
+	for _, svc := range s.state.Services {
+		if p, ok := s.state.Projects[svc.ProjectID]; ok {
+			svc.WorkspaceVNI = p.VNI
+			svc.WorkspaceCIDR = p.NetworkCIDR
+		}
+	}
+}
+
+func (s *Store) nextAvailableVNILocked() uint32 {
+	base := s.state.Cluster.VNI
+	if base == 0 {
+		base = 4200
+	}
+	used := make(map[uint32]bool)
+	for _, p := range s.state.Projects {
+		if p.VNI > 0 {
+			used[p.VNI] = true
+		}
+	}
+	for cand := base; cand < base+10000; cand++ {
+		if !used[cand] {
+			return cand
+		}
+	}
+	return base + uint32(len(s.state.Projects))
+}
+
+func (s *Store) nextAvailableWorkspaceCIDRLocked() string {
+	baseIP, _, err := net.ParseCIDR(s.state.Cluster.ClusterCIDR)
+	if err != nil || baseIP.To4() == nil {
+		baseIP = net.ParseIP("10.240.0.0")
+	}
+	ip4 := baseIP.To4()
+	used := make(map[string]bool)
+	for _, p := range s.state.Projects {
+		if p.NetworkCIDR != "" {
+			used[p.NetworkCIDR] = true
+		}
+	}
+	// Allocate unique /16 blocks: 10.240.0.0/16, 10.241.0.0/16, ... 10.254.0.0/16, then 10.100..239.0.0/16
+	startSecond := int(ip4[1])
+	for offset := 0; offset < 254; offset++ {
+		second := (startSecond + offset) % 255
+		if second == 0 {
+			continue
+		}
+		cand := fmt.Sprintf("%d.%d.0.0/16", ip4[0], second)
+		if !used[cand] {
+			return cand
+		}
+	}
+	return fmt.Sprintf("10.%d.0.0/16", 240+len(s.state.Projects))
+}
+
+// ComputeNodeWorkspaceSubnet derives the deterministic /24 subnet & gateway for a (workspace, node) pair.
+func ComputeNodeWorkspaceSubnet(ws *model.Project, nodeOctet int) (string, string, error) {
+	baseIP, _, err := net.ParseCIDR(ws.NetworkCIDR)
+	if err != nil || baseIP.To4() == nil {
+		return "", "", fmt.Errorf("invalid workspace CIDR %q", ws.NetworkCIDR)
+	}
+	ip4 := baseIP.To4()
+	subnet := fmt.Sprintf("%d.%d.%d.0/24", ip4[0], ip4[1], nodeOctet)
+	gw := fmt.Sprintf("%d.%d.%d.1", ip4[0], ip4[1], nodeOctet)
+	return subnet, gw, nil
 }
 
 func GenerateToken(bytesLen int) string {
@@ -155,7 +259,7 @@ func (s *Store) UpdateClusterName(name string) error {
 	return s.saveLocked()
 }
 
-// --- Nodes & VXLAN Subnet IPAM ---
+// --- Nodes & Per-Workspace Subnet IPAM ---
 
 func (s *Store) RegisterNode(n *model.Node) (*model.Node, error) {
 	s.mu.Lock()
@@ -176,8 +280,7 @@ func (s *Store) RegisterNode(n *model.Node) (*model.Node, error) {
 		existing.Status = model.NodeOnline
 		existing.LastHeartbeat = time.Now().UTC()
 		_ = s.saveLocked()
-		cp := *existing
-		return &cp, nil
+		return s.cloneNodeWithSubnetsLocked(existing), nil
 	}
 
 	octet, subnet, gw, err := s.allocateNodeSubnetLocked()
@@ -202,8 +305,18 @@ func (s *Store) RegisterNode(n *model.Node) (*model.Node, error) {
 	if err := s.saveLocked(); err != nil {
 		return nil, err
 	}
+	return s.cloneNodeWithSubnetsLocked(n), nil
+}
+
+func (s *Store) cloneNodeWithSubnetsLocked(n *model.Node) *model.Node {
 	cp := *n
-	return &cp, nil
+	cp.WorkspaceSubnets = make(map[string]string, len(s.state.Projects))
+	for _, ws := range s.state.Projects {
+		if sub, _, err := ComputeNodeWorkspaceSubnet(ws, n.SubnetOctet); err == nil {
+			cp.WorkspaceSubnets[ws.ID] = sub
+		}
+	}
+	return &cp
 }
 
 func (s *Store) allocateNodeSubnetLocked() (int, string, string, error) {
@@ -229,37 +342,53 @@ func (s *Store) allocateNodeSubnetLocked() (int, string, string, error) {
 	return 0, "", "", errors.New("no available /24 subnets in cluster CIDR")
 }
 
-// AllocateOverlayIP allocates an unused container overlay IP within a node's /24 VXLAN subnet.
-func (s *Store) AllocateOverlayIP(nodeID, replicaID string) (string, string, string, error) {
+// AllocateOverlayIP allocates an unused container overlay IP within the workspace's /24 subnet on nodeID.
+func (s *Store) AllocateOverlayIP(workspaceID, nodeID, replicaID string) (string, string, string, uint32, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	node, ok := s.state.Nodes[nodeID]
 	if !ok {
-		return "", "", "", fmt.Errorf("node %s not found", nodeID)
+		return "", "", "", 0, fmt.Errorf("node %s not found", nodeID)
 	}
-	baseIP, _, err := net.ParseCIDR(node.SubnetCIDR)
+	ws, ok := s.state.Projects[workspaceID]
+	if !ok {
+		ws = s.state.Projects["proj-default"]
+	}
+	if ws == nil {
+		return "", "", "", 0, fmt.Errorf("workspace %s not found", workspaceID)
+	}
+
+	subnet, gw, err := ComputeNodeWorkspaceSubnet(ws, node.SubnetOctet)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", 0, err
+	}
+	baseIP, _, err := net.ParseCIDR(subnet)
+	if err != nil {
+		return "", "", "", 0, err
 	}
 	ip4 := baseIP.To4()
 	for host := 2; host <= 254; host++ {
 		candidate := fmt.Sprintf("%d.%d.%d.%d", ip4[0], ip4[1], ip4[2], host)
-		if _, taken := s.state.AllocatedIP[candidate]; !taken {
-			s.state.AllocatedIP[candidate] = replicaID
-			_ = s.saveLocked()
-			return candidate, node.SubnetCIDR, node.GatewayIP, nil
+		allocKey := ws.ID + ":" + candidate
+		if _, taken := s.state.AllocatedIP[allocKey]; !taken {
+			if _, legacyTaken := s.state.AllocatedIP[candidate]; !legacyTaken {
+				s.state.AllocatedIP[allocKey] = replicaID
+				_ = s.saveLocked()
+				return candidate, subnet, gw, ws.VNI, nil
+			}
 		}
 	}
-	return "", "", "", fmt.Errorf("no free overlay IPs in subnet %s", node.SubnetCIDR)
+	return "", "", "", 0, fmt.Errorf("no free overlay IPs in workspace %s subnet %s", ws.Name, subnet)
 }
 
-func (s *Store) ReleaseOverlayIP(ip string) {
+func (s *Store) ReleaseOverlayIP(workspaceID, ip string) {
 	if ip == "" {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.state.AllocatedIP, workspaceID+":"+ip)
 	delete(s.state.AllocatedIP, ip)
 	_ = s.saveLocked()
 }
@@ -303,8 +432,7 @@ func (s *Store) GetNode(id string) (*model.Node, bool) {
 	if !ok {
 		return nil, false
 	}
-	cp := *n
-	return &cp, true
+	return s.cloneNodeWithSubnetsLocked(n), true
 }
 
 func (s *Store) ListNodes() []*model.Node {
@@ -312,8 +440,7 @@ func (s *Store) ListNodes() []*model.Node {
 	defer s.mu.RUnlock()
 	res := make([]*model.Node, 0, len(s.state.Nodes))
 	for _, n := range s.state.Nodes {
-		cp := *n
-		res = append(res, &cp)
+		res = append(res, s.cloneNodeWithSubnetsLocked(n))
 	}
 	sort.Slice(res, func(i, j int) bool {
 		if res[i].Role != res[j].Role {
@@ -334,7 +461,7 @@ func (s *Store) DeleteNode(id string) error {
 	return s.saveLocked()
 }
 
-// --- Projects ---
+// --- Projects / Workspaces ---
 
 func (s *Store) ListProjects() []*model.Project {
 	s.mu.RLock()
@@ -345,15 +472,88 @@ func (s *Store) ListProjects() []*model.Project {
 		res = append(res, &cp)
 	}
 	sort.Slice(res, func(i, j int) bool {
+		if res[i].VNI != res[j].VNI {
+			return res[i].VNI < res[j].VNI
+		}
 		return res[i].CreatedAt.Before(res[j].CreatedAt)
 	})
 	return res
 }
 
-func (s *Store) CreateProject(p *model.Project) error {
+func (s *Store) GetProject(id string) (*model.Project, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p, ok := s.state.Projects[id]
+	if !ok {
+		return nil, false
+	}
+	cp := *p
+	return &cp, true
+}
+
+func (s *Store) CreateProject(p *model.Project) (*model.Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if p.VNI == 0 {
+		p.VNI = s.nextAvailableVNILocked()
+	} else {
+		for _, existing := range s.state.Projects {
+			if existing.VNI == p.VNI {
+				return nil, fmt.Errorf("VXLAN VNI %d is already assigned to workspace %q", p.VNI, existing.Name)
+			}
+		}
+	}
+
+	if p.NetworkCIDR == "" {
+		p.NetworkCIDR = s.nextAvailableWorkspaceCIDRLocked()
+	} else {
+		ip, ipNet, err := net.ParseCIDR(p.NetworkCIDR)
+		if err != nil || ip.To4() == nil {
+			return nil, fmt.Errorf("invalid IPv4 network CIDR %q (expected e.g. 10.241.0.0/16)", p.NetworkCIDR)
+		}
+		ones, _ := ipNet.Mask.Size()
+		if ones > 16 {
+			return nil, fmt.Errorf("workspace network CIDR %q must be /16 or wider so each node gets a /24 subnet", p.NetworkCIDR)
+		}
+		p.NetworkCIDR = ipNet.String()
+		for _, existing := range s.state.Projects {
+			if existing.NetworkCIDR == p.NetworkCIDR {
+				return nil, fmt.Errorf("network CIDR %s is already assigned to workspace %q", p.NetworkCIDR, existing.Name)
+			}
+		}
+	}
+
+	if p.BridgeName == "" {
+		p.BridgeName = fmt.Sprintf("vxpbr%d", p.VNI)
+	}
+	if p.CreatedAt.IsZero() {
+		p.CreatedAt = time.Now().UTC()
+	}
+
 	s.state.Projects[p.ID] = p
+	if err := s.saveLocked(); err != nil {
+		return nil, err
+	}
+	cp := *p
+	return &cp, nil
+}
+
+func (s *Store) DeleteProject(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id == "proj-default" {
+		return errors.New("cannot delete the default Production workspace")
+	}
+	if _, ok := s.state.Projects[id]; !ok {
+		return fmt.Errorf("workspace %s not found", id)
+	}
+	for _, svc := range s.state.Services {
+		if svc.ProjectID == id {
+			return fmt.Errorf("workspace still has active service %q; delete its services first", svc.Name)
+		}
+	}
+	delete(s.state.Projects, id)
 	return s.saveLocked()
 }
 
@@ -362,6 +562,10 @@ func (s *Store) CreateProject(p *model.Project) error {
 func (s *Store) SaveService(svc *model.Service) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if ws, ok := s.state.Projects[svc.ProjectID]; ok {
+		svc.WorkspaceVNI = ws.VNI
+		svc.WorkspaceCIDR = ws.NetworkCIDR
+	}
 	svc.UpdatedAt = time.Now().UTC()
 	s.state.Services[svc.ID] = svc
 	return s.saveLocked()
@@ -406,6 +610,7 @@ func (s *Store) DeleteService(id string) error {
 	defer s.mu.Unlock()
 	if svc, ok := s.state.Services[id]; ok {
 		for _, inst := range svc.Instances {
+			delete(s.state.AllocatedIP, svc.ProjectID+":"+inst.OverlayIP)
 			delete(s.state.AllocatedIP, inst.OverlayIP)
 		}
 		delete(s.state.Services, id)
@@ -420,6 +625,12 @@ func (s *Store) UpdateServiceReplica(serviceID string, replica *model.Replica) {
 	svc, ok := s.state.Services[serviceID]
 	if !ok {
 		return
+	}
+	if replica.WorkspaceID == "" {
+		replica.WorkspaceID = svc.ProjectID
+	}
+	if replica.VNI == 0 {
+		replica.VNI = svc.WorkspaceVNI
 	}
 	found := false
 	for i, inst := range svc.Instances {
@@ -446,6 +657,7 @@ func (s *Store) RemoveServiceReplica(serviceID, replicaID string) {
 	next := make([]*model.Replica, 0, len(svc.Instances))
 	for _, inst := range svc.Instances {
 		if inst.ID == replicaID {
+			delete(s.state.AllocatedIP, svc.ProjectID+":"+inst.OverlayIP)
 			delete(s.state.AllocatedIP, inst.OverlayIP)
 			continue
 		}

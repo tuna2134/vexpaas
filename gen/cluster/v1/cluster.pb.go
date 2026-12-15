@@ -257,6 +257,123 @@ func (x *VXLANPeer) GetVxlanPort() int32 {
 	return 0
 }
 
+// WorkspaceNetwork describes an isolated per-workspace VXLAN overlay network on a node.
+type WorkspaceNetwork struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId    string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	WorkspaceName  string                 `protobuf:"bytes,2,opt,name=workspace_name,json=workspaceName,proto3" json:"workspace_name,omitempty"`
+	Vni            uint32                 `protobuf:"varint,3,opt,name=vni,proto3" json:"vni,omitempty"`
+	VxlanPort      int32                  `protobuf:"varint,4,opt,name=vxlan_port,json=vxlanPort,proto3" json:"vxlan_port,omitempty"`
+	NetworkCidr    string                 `protobuf:"bytes,5,opt,name=network_cidr,json=networkCidr,proto3" json:"network_cidr,omitempty"`            // e.g., 10.241.0.0/16
+	NodeSubnetCidr string                 `protobuf:"bytes,6,opt,name=node_subnet_cidr,json=nodeSubnetCidr,proto3" json:"node_subnet_cidr,omitempty"` // e.g., 10.241.2.0/24
+	NodeGatewayIp  string                 `protobuf:"bytes,7,opt,name=node_gateway_ip,json=nodeGatewayIp,proto3" json:"node_gateway_ip,omitempty"`    // e.g., 10.241.2.1
+	BridgeName     string                 `protobuf:"bytes,8,opt,name=bridge_name,json=bridgeName,proto3" json:"bridge_name,omitempty"`               // e.g., vxpbr4201
+	VtepMac        string                 `protobuf:"bytes,9,opt,name=vtep_mac,json=vtepMac,proto3" json:"vtep_mac,omitempty"`
+	Peers          []*VXLANPeer           `protobuf:"bytes,10,rep,name=peers,proto3" json:"peers,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *WorkspaceNetwork) Reset() {
+	*x = WorkspaceNetwork{}
+	mi := &file_cluster_v1_cluster_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkspaceNetwork) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkspaceNetwork) ProtoMessage() {}
+
+func (x *WorkspaceNetwork) ProtoReflect() protoreflect.Message {
+	mi := &file_cluster_v1_cluster_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkspaceNetwork.ProtoReflect.Descriptor instead.
+func (*WorkspaceNetwork) Descriptor() ([]byte, []int) {
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *WorkspaceNetwork) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *WorkspaceNetwork) GetWorkspaceName() string {
+	if x != nil {
+		return x.WorkspaceName
+	}
+	return ""
+}
+
+func (x *WorkspaceNetwork) GetVni() uint32 {
+	if x != nil {
+		return x.Vni
+	}
+	return 0
+}
+
+func (x *WorkspaceNetwork) GetVxlanPort() int32 {
+	if x != nil {
+		return x.VxlanPort
+	}
+	return 0
+}
+
+func (x *WorkspaceNetwork) GetNetworkCidr() string {
+	if x != nil {
+		return x.NetworkCidr
+	}
+	return ""
+}
+
+func (x *WorkspaceNetwork) GetNodeSubnetCidr() string {
+	if x != nil {
+		return x.NodeSubnetCidr
+	}
+	return ""
+}
+
+func (x *WorkspaceNetwork) GetNodeGatewayIp() string {
+	if x != nil {
+		return x.NodeGatewayIp
+	}
+	return ""
+}
+
+func (x *WorkspaceNetwork) GetBridgeName() string {
+	if x != nil {
+		return x.BridgeName
+	}
+	return ""
+}
+
+func (x *WorkspaceNetwork) GetVtepMac() string {
+	if x != nil {
+		return x.VtepMac
+	}
+	return ""
+}
+
+func (x *WorkspaceNetwork) GetPeers() []*VXLANPeer {
+	if x != nil {
+		return x.Peers
+	}
+	return nil
+}
+
 type RegisterNodeRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	NodeId         string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
@@ -276,7 +393,7 @@ type RegisterNodeRequest struct {
 
 func (x *RegisterNodeRequest) Reset() {
 	*x = RegisterNodeRequest{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[3]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -288,7 +405,7 @@ func (x *RegisterNodeRequest) String() string {
 func (*RegisterNodeRequest) ProtoMessage() {}
 
 func (x *RegisterNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[3]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -301,7 +418,7 @@ func (x *RegisterNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterNodeRequest.ProtoReflect.Descriptor instead.
 func (*RegisterNodeRequest) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{3}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *RegisterNodeRequest) GetNodeId() string {
@@ -391,13 +508,14 @@ type RegisterNodeResponse struct {
 	VxlanPort       int32                  `protobuf:"varint,6,opt,name=vxlan_port,json=vxlanPort,proto3" json:"vxlan_port,omitempty"`
 	Peers           []*VXLANPeer           `protobuf:"bytes,7,rep,name=peers,proto3" json:"peers,omitempty"`
 	VtepMac         string                 `protobuf:"bytes,8,opt,name=vtep_mac,json=vtepMac,proto3" json:"vtep_mac,omitempty"`
+	Workspaces      []*WorkspaceNetwork    `protobuf:"bytes,9,rep,name=workspaces,proto3" json:"workspaces,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
 
 func (x *RegisterNodeResponse) Reset() {
 	*x = RegisterNodeResponse{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[4]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -409,7 +527,7 @@ func (x *RegisterNodeResponse) String() string {
 func (*RegisterNodeResponse) ProtoMessage() {}
 
 func (x *RegisterNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[4]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -422,7 +540,7 @@ func (x *RegisterNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterNodeResponse.ProtoReflect.Descriptor instead.
 func (*RegisterNodeResponse) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{4}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RegisterNodeResponse) GetNodeId() string {
@@ -481,6 +599,13 @@ func (x *RegisterNodeResponse) GetVtepMac() string {
 	return ""
 }
 
+func (x *RegisterNodeResponse) GetWorkspaces() []*WorkspaceNetwork {
+	if x != nil {
+		return x.Workspaces
+	}
+	return nil
+}
+
 type ContainerStatusReport struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ReplicaId     string                 `protobuf:"bytes,1,opt,name=replica_id,json=replicaId,proto3" json:"replica_id,omitempty"`
@@ -493,13 +618,15 @@ type ContainerStatusReport struct {
 	Message       string                 `protobuf:"bytes,8,opt,name=message,proto3" json:"message,omitempty"`
 	CpuPercent    float64                `protobuf:"fixed64,9,opt,name=cpu_percent,json=cpuPercent,proto3" json:"cpu_percent,omitempty"`
 	MemoryMb      int64                  `protobuf:"varint,10,opt,name=memory_mb,json=memoryMb,proto3" json:"memory_mb,omitempty"`
+	WorkspaceId   string                 `protobuf:"bytes,11,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Vni           uint32                 `protobuf:"varint,12,opt,name=vni,proto3" json:"vni,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ContainerStatusReport) Reset() {
 	*x = ContainerStatusReport{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[5]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -511,7 +638,7 @@ func (x *ContainerStatusReport) String() string {
 func (*ContainerStatusReport) ProtoMessage() {}
 
 func (x *ContainerStatusReport) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[5]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -524,7 +651,7 @@ func (x *ContainerStatusReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContainerStatusReport.ProtoReflect.Descriptor instead.
 func (*ContainerStatusReport) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{5}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ContainerStatusReport) GetReplicaId() string {
@@ -597,6 +724,20 @@ func (x *ContainerStatusReport) GetMemoryMb() int64 {
 	return 0
 }
 
+func (x *ContainerStatusReport) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *ContainerStatusReport) GetVni() uint32 {
+	if x != nil {
+		return x.Vni
+	}
+	return 0
+}
+
 type HeartbeatRequest struct {
 	state           protoimpl.MessageState   `protogen:"open.v1"`
 	NodeId          string                   `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
@@ -610,7 +751,7 @@ type HeartbeatRequest struct {
 
 func (x *HeartbeatRequest) Reset() {
 	*x = HeartbeatRequest{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[6]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -622,7 +763,7 @@ func (x *HeartbeatRequest) String() string {
 func (*HeartbeatRequest) ProtoMessage() {}
 
 func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[6]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -635,7 +776,7 @@ func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatRequest.ProtoReflect.Descriptor instead.
 func (*HeartbeatRequest) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{6}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *HeartbeatRequest) GetNodeId() string {
@@ -683,7 +824,7 @@ type HeartbeatResponse struct {
 
 func (x *HeartbeatResponse) Reset() {
 	*x = HeartbeatResponse{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[7]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -695,7 +836,7 @@ func (x *HeartbeatResponse) String() string {
 func (*HeartbeatResponse) ProtoMessage() {}
 
 func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[7]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -708,7 +849,7 @@ func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatResponse.ProtoReflect.Descriptor instead.
 func (*HeartbeatResponse) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{7}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *HeartbeatResponse) GetOk() bool {
@@ -734,7 +875,7 @@ type WatchCommandsRequest struct {
 
 func (x *WatchCommandsRequest) Reset() {
 	*x = WatchCommandsRequest{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[8]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -746,7 +887,7 @@ func (x *WatchCommandsRequest) String() string {
 func (*WatchCommandsRequest) ProtoMessage() {}
 
 func (x *WatchCommandsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[8]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -759,7 +900,7 @@ func (x *WatchCommandsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchCommandsRequest.ProtoReflect.Descriptor instead.
 func (*WatchCommandsRequest) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{8}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *WatchCommandsRequest) GetNodeId() string {
@@ -786,7 +927,7 @@ type NodeCommand struct {
 
 func (x *NodeCommand) Reset() {
 	*x = NodeCommand{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[9]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -798,7 +939,7 @@ func (x *NodeCommand) String() string {
 func (*NodeCommand) ProtoMessage() {}
 
 func (x *NodeCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[9]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -811,7 +952,7 @@ func (x *NodeCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeCommand.ProtoReflect.Descriptor instead.
 func (*NodeCommand) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{9}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *NodeCommand) GetCommandId() string {
@@ -904,13 +1045,14 @@ type SyncVXLANPeersCommand struct {
 	Vni           uint32                 `protobuf:"varint,1,opt,name=vni,proto3" json:"vni,omitempty"`
 	VxlanPort     int32                  `protobuf:"varint,2,opt,name=vxlan_port,json=vxlanPort,proto3" json:"vxlan_port,omitempty"`
 	Peers         []*VXLANPeer           `protobuf:"bytes,3,rep,name=peers,proto3" json:"peers,omitempty"`
+	Workspaces    []*WorkspaceNetwork    `protobuf:"bytes,4,rep,name=workspaces,proto3" json:"workspaces,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SyncVXLANPeersCommand) Reset() {
 	*x = SyncVXLANPeersCommand{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[10]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -922,7 +1064,7 @@ func (x *SyncVXLANPeersCommand) String() string {
 func (*SyncVXLANPeersCommand) ProtoMessage() {}
 
 func (x *SyncVXLANPeersCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[10]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -935,7 +1077,7 @@ func (x *SyncVXLANPeersCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncVXLANPeersCommand.ProtoReflect.Descriptor instead.
 func (*SyncVXLANPeersCommand) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{10}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SyncVXLANPeersCommand) GetVni() uint32 {
@@ -959,6 +1101,13 @@ func (x *SyncVXLANPeersCommand) GetPeers() []*VXLANPeer {
 	return nil
 }
 
+func (x *SyncVXLANPeersCommand) GetWorkspaces() []*WorkspaceNetwork {
+	if x != nil {
+		return x.Workspaces
+	}
+	return nil
+}
+
 type PortMapping struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ContainerPort int32                  `protobuf:"varint,1,opt,name=container_port,json=containerPort,proto3" json:"container_port,omitempty"`
@@ -970,7 +1119,7 @@ type PortMapping struct {
 
 func (x *PortMapping) Reset() {
 	*x = PortMapping{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[11]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -982,7 +1131,7 @@ func (x *PortMapping) String() string {
 func (*PortMapping) ProtoMessage() {}
 
 func (x *PortMapping) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[11]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -995,7 +1144,7 @@ func (x *PortMapping) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortMapping.ProtoReflect.Descriptor instead.
 func (*PortMapping) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{11}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PortMapping) GetContainerPort() int32 {
@@ -1033,13 +1182,15 @@ type DeployContainerCommand struct {
 	Command       []string               `protobuf:"bytes,10,rep,name=command,proto3" json:"command,omitempty"`
 	MemoryLimitMb int64                  `protobuf:"varint,11,opt,name=memory_limit_mb,json=memoryLimitMb,proto3" json:"memory_limit_mb,omitempty"`
 	CpuLimit      float64                `protobuf:"fixed64,12,opt,name=cpu_limit,json=cpuLimit,proto3" json:"cpu_limit,omitempty"`
+	WorkspaceId   string                 `protobuf:"bytes,13,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Vni           uint32                 `protobuf:"varint,14,opt,name=vni,proto3" json:"vni,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DeployContainerCommand) Reset() {
 	*x = DeployContainerCommand{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[12]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1051,7 +1202,7 @@ func (x *DeployContainerCommand) String() string {
 func (*DeployContainerCommand) ProtoMessage() {}
 
 func (x *DeployContainerCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[12]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1064,7 +1215,7 @@ func (x *DeployContainerCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployContainerCommand.ProtoReflect.Descriptor instead.
 func (*DeployContainerCommand) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{12}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DeployContainerCommand) GetServiceId() string {
@@ -1151,19 +1302,35 @@ func (x *DeployContainerCommand) GetCpuLimit() float64 {
 	return 0
 }
 
+func (x *DeployContainerCommand) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *DeployContainerCommand) GetVni() uint32 {
+	if x != nil {
+		return x.Vni
+	}
+	return 0
+}
+
 type StopContainerCommand struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ServiceId     string                 `protobuf:"bytes,1,opt,name=service_id,json=serviceId,proto3" json:"service_id,omitempty"`
 	ReplicaId     string                 `protobuf:"bytes,2,opt,name=replica_id,json=replicaId,proto3" json:"replica_id,omitempty"`
 	ContainerId   string                 `protobuf:"bytes,3,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
 	OverlayIp     string                 `protobuf:"bytes,4,opt,name=overlay_ip,json=overlayIp,proto3" json:"overlay_ip,omitempty"`
+	WorkspaceId   string                 `protobuf:"bytes,5,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Vni           uint32                 `protobuf:"varint,6,opt,name=vni,proto3" json:"vni,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StopContainerCommand) Reset() {
 	*x = StopContainerCommand{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[13]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1175,7 +1342,7 @@ func (x *StopContainerCommand) String() string {
 func (*StopContainerCommand) ProtoMessage() {}
 
 func (x *StopContainerCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[13]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1188,7 +1355,7 @@ func (x *StopContainerCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopContainerCommand.ProtoReflect.Descriptor instead.
 func (*StopContainerCommand) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{13}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *StopContainerCommand) GetServiceId() string {
@@ -1219,6 +1386,20 @@ func (x *StopContainerCommand) GetOverlayIp() string {
 	return ""
 }
 
+func (x *StopContainerCommand) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *StopContainerCommand) GetVni() uint32 {
+	if x != nil {
+		return x.Vni
+	}
+	return 0
+}
+
 type BuildAndDeployCommand struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	ServiceId    string                 `protobuf:"bytes,1,opt,name=service_id,json=serviceId,proto3" json:"service_id,omitempty"`
@@ -1241,7 +1422,7 @@ type BuildAndDeployCommand struct {
 
 func (x *BuildAndDeployCommand) Reset() {
 	*x = BuildAndDeployCommand{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[14]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1253,7 +1434,7 @@ func (x *BuildAndDeployCommand) String() string {
 func (*BuildAndDeployCommand) ProtoMessage() {}
 
 func (x *BuildAndDeployCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[14]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1266,7 +1447,7 @@ func (x *BuildAndDeployCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuildAndDeployCommand.ProtoReflect.Descriptor instead.
 func (*BuildAndDeployCommand) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{14}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *BuildAndDeployCommand) GetServiceId() string {
@@ -1366,13 +1547,15 @@ type CommandResult struct {
 	BuiltImage    string                 `protobuf:"bytes,9,opt,name=built_image,json=builtImage,proto3" json:"built_image,omitempty"`
 	OverlayIp     string                 `protobuf:"bytes,10,opt,name=overlay_ip,json=overlayIp,proto3" json:"overlay_ip,omitempty"`
 	Pid           int32                  `protobuf:"varint,11,opt,name=pid,proto3" json:"pid,omitempty"`
+	WorkspaceId   string                 `protobuf:"bytes,12,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Vni           uint32                 `protobuf:"varint,13,opt,name=vni,proto3" json:"vni,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CommandResult) Reset() {
 	*x = CommandResult{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[15]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1384,7 +1567,7 @@ func (x *CommandResult) String() string {
 func (*CommandResult) ProtoMessage() {}
 
 func (x *CommandResult) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[15]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1397,7 +1580,7 @@ func (x *CommandResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandResult.ProtoReflect.Descriptor instead.
 func (*CommandResult) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{15}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CommandResult) GetCommandId() string {
@@ -1477,6 +1660,20 @@ func (x *CommandResult) GetPid() int32 {
 	return 0
 }
 
+func (x *CommandResult) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *CommandResult) GetVni() uint32 {
+	if x != nil {
+		return x.Vni
+	}
+	return 0
+}
+
 type LogChunk struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	TargetId        string                 `protobuf:"bytes,1,opt,name=target_id,json=targetId,proto3" json:"target_id,omitempty"` // deployment_id (for builds) or replica_id/service_id (for containers)
@@ -1491,7 +1688,7 @@ type LogChunk struct {
 
 func (x *LogChunk) Reset() {
 	*x = LogChunk{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[16]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1503,7 +1700,7 @@ func (x *LogChunk) String() string {
 func (*LogChunk) ProtoMessage() {}
 
 func (x *LogChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[16]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1516,7 +1713,7 @@ func (x *LogChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogChunk.ProtoReflect.Descriptor instead.
 func (*LogChunk) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{16}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *LogChunk) GetTargetId() string {
@@ -1564,13 +1761,14 @@ func (x *LogChunk) GetTimestampUnixMs() int64 {
 type InspectVXLANRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	WorkspaceId   string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"` // optional filter
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InspectVXLANRequest) Reset() {
 	*x = InspectVXLANRequest{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[17]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1582,7 +1780,7 @@ func (x *InspectVXLANRequest) String() string {
 func (*InspectVXLANRequest) ProtoMessage() {}
 
 func (x *InspectVXLANRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[17]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1595,12 +1793,19 @@ func (x *InspectVXLANRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectVXLANRequest.ProtoReflect.Descriptor instead.
 func (*InspectVXLANRequest) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{17}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *InspectVXLANRequest) GetNodeId() string {
 	if x != nil {
 		return x.NodeId
+	}
+	return ""
+}
+
+func (x *InspectVXLANRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
 	}
 	return ""
 }
@@ -1617,7 +1822,7 @@ type FDBEntry struct {
 
 func (x *FDBEntry) Reset() {
 	*x = FDBEntry{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[18]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1629,7 +1834,7 @@ func (x *FDBEntry) String() string {
 func (*FDBEntry) ProtoMessage() {}
 
 func (x *FDBEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[18]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1642,7 +1847,7 @@ func (x *FDBEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FDBEntry.ProtoReflect.Descriptor instead.
 func (*FDBEntry) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{18}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *FDBEntry) GetMacAddress() string {
@@ -1685,7 +1890,7 @@ type RouteEntry struct {
 
 func (x *RouteEntry) Reset() {
 	*x = RouteEntry{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[19]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1697,7 +1902,7 @@ func (x *RouteEntry) String() string {
 func (*RouteEntry) ProtoMessage() {}
 
 func (x *RouteEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[19]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1710,7 +1915,7 @@ func (x *RouteEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteEntry.ProtoReflect.Descriptor instead.
 func (*RouteEntry) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{19}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RouteEntry) GetDestinationCidr() string {
@@ -1749,13 +1954,15 @@ type VethEntry struct {
 	OverlayIp     string                 `protobuf:"bytes,4,opt,name=overlay_ip,json=overlayIp,proto3" json:"overlay_ip,omitempty"`
 	MacAddress    string                 `protobuf:"bytes,5,opt,name=mac_address,json=macAddress,proto3" json:"mac_address,omitempty"`
 	NetnsPath     string                 `protobuf:"bytes,6,opt,name=netns_path,json=netnsPath,proto3" json:"netns_path,omitempty"`
+	WorkspaceId   string                 `protobuf:"bytes,7,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Vni           uint32                 `protobuf:"varint,8,opt,name=vni,proto3" json:"vni,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *VethEntry) Reset() {
 	*x = VethEntry{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[20]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1767,7 +1974,7 @@ func (x *VethEntry) String() string {
 func (*VethEntry) ProtoMessage() {}
 
 func (x *VethEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[20]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1780,7 +1987,7 @@ func (x *VethEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VethEntry.ProtoReflect.Descriptor instead.
 func (*VethEntry) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{20}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *VethEntry) GetHostVeth() string {
@@ -1825,6 +2032,168 @@ func (x *VethEntry) GetNetnsPath() string {
 	return ""
 }
 
+func (x *VethEntry) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *VethEntry) GetVni() uint32 {
+	if x != nil {
+		return x.Vni
+	}
+	return 0
+}
+
+type WorkspaceVXLANState struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId    string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	WorkspaceName  string                 `protobuf:"bytes,2,opt,name=workspace_name,json=workspaceName,proto3" json:"workspace_name,omitempty"`
+	BridgeName     string                 `protobuf:"bytes,3,opt,name=bridge_name,json=bridgeName,proto3" json:"bridge_name,omitempty"`
+	VxlanInterface string                 `protobuf:"bytes,4,opt,name=vxlan_interface,json=vxlanInterface,proto3" json:"vxlan_interface,omitempty"`
+	Vni            uint32                 `protobuf:"varint,5,opt,name=vni,proto3" json:"vni,omitempty"`
+	UdpPort        int32                  `protobuf:"varint,6,opt,name=udp_port,json=udpPort,proto3" json:"udp_port,omitempty"`
+	VtepMac        string                 `protobuf:"bytes,7,opt,name=vtep_mac,json=vtepMac,proto3" json:"vtep_mac,omitempty"`
+	NetworkCidr    string                 `protobuf:"bytes,8,opt,name=network_cidr,json=networkCidr,proto3" json:"network_cidr,omitempty"`
+	SubnetCidr     string                 `protobuf:"bytes,9,opt,name=subnet_cidr,json=subnetCidr,proto3" json:"subnet_cidr,omitempty"`
+	GatewayIp      string                 `protobuf:"bytes,10,opt,name=gateway_ip,json=gatewayIp,proto3" json:"gateway_ip,omitempty"`
+	Mtu            int32                  `protobuf:"varint,11,opt,name=mtu,proto3" json:"mtu,omitempty"`
+	FdbEntries     []*FDBEntry            `protobuf:"bytes,12,rep,name=fdb_entries,json=fdbEntries,proto3" json:"fdb_entries,omitempty"`
+	Routes         []*RouteEntry          `protobuf:"bytes,13,rep,name=routes,proto3" json:"routes,omitempty"`
+	VethPairs      []*VethEntry           `protobuf:"bytes,14,rep,name=veth_pairs,json=vethPairs,proto3" json:"veth_pairs,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *WorkspaceVXLANState) Reset() {
+	*x = WorkspaceVXLANState{}
+	mi := &file_cluster_v1_cluster_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkspaceVXLANState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkspaceVXLANState) ProtoMessage() {}
+
+func (x *WorkspaceVXLANState) ProtoReflect() protoreflect.Message {
+	mi := &file_cluster_v1_cluster_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkspaceVXLANState.ProtoReflect.Descriptor instead.
+func (*WorkspaceVXLANState) Descriptor() ([]byte, []int) {
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *WorkspaceVXLANState) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *WorkspaceVXLANState) GetWorkspaceName() string {
+	if x != nil {
+		return x.WorkspaceName
+	}
+	return ""
+}
+
+func (x *WorkspaceVXLANState) GetBridgeName() string {
+	if x != nil {
+		return x.BridgeName
+	}
+	return ""
+}
+
+func (x *WorkspaceVXLANState) GetVxlanInterface() string {
+	if x != nil {
+		return x.VxlanInterface
+	}
+	return ""
+}
+
+func (x *WorkspaceVXLANState) GetVni() uint32 {
+	if x != nil {
+		return x.Vni
+	}
+	return 0
+}
+
+func (x *WorkspaceVXLANState) GetUdpPort() int32 {
+	if x != nil {
+		return x.UdpPort
+	}
+	return 0
+}
+
+func (x *WorkspaceVXLANState) GetVtepMac() string {
+	if x != nil {
+		return x.VtepMac
+	}
+	return ""
+}
+
+func (x *WorkspaceVXLANState) GetNetworkCidr() string {
+	if x != nil {
+		return x.NetworkCidr
+	}
+	return ""
+}
+
+func (x *WorkspaceVXLANState) GetSubnetCidr() string {
+	if x != nil {
+		return x.SubnetCidr
+	}
+	return ""
+}
+
+func (x *WorkspaceVXLANState) GetGatewayIp() string {
+	if x != nil {
+		return x.GatewayIp
+	}
+	return ""
+}
+
+func (x *WorkspaceVXLANState) GetMtu() int32 {
+	if x != nil {
+		return x.Mtu
+	}
+	return 0
+}
+
+func (x *WorkspaceVXLANState) GetFdbEntries() []*FDBEntry {
+	if x != nil {
+		return x.FdbEntries
+	}
+	return nil
+}
+
+func (x *WorkspaceVXLANState) GetRoutes() []*RouteEntry {
+	if x != nil {
+		return x.Routes
+	}
+	return nil
+}
+
+func (x *WorkspaceVXLANState) GetVethPairs() []*VethEntry {
+	if x != nil {
+		return x.VethPairs
+	}
+	return nil
+}
+
 type InspectVXLANResponse struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	NodeId         string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
@@ -1841,13 +2210,14 @@ type InspectVXLANResponse struct {
 	FdbEntries     []*FDBEntry            `protobuf:"bytes,12,rep,name=fdb_entries,json=fdbEntries,proto3" json:"fdb_entries,omitempty"`
 	Routes         []*RouteEntry          `protobuf:"bytes,13,rep,name=routes,proto3" json:"routes,omitempty"`
 	VethPairs      []*VethEntry           `protobuf:"bytes,14,rep,name=veth_pairs,json=vethPairs,proto3" json:"veth_pairs,omitempty"`
+	Workspaces     []*WorkspaceVXLANState `protobuf:"bytes,15,rep,name=workspaces,proto3" json:"workspaces,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *InspectVXLANResponse) Reset() {
 	*x = InspectVXLANResponse{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[21]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1859,7 +2229,7 @@ func (x *InspectVXLANResponse) String() string {
 func (*InspectVXLANResponse) ProtoMessage() {}
 
 func (x *InspectVXLANResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[21]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1872,7 +2242,7 @@ func (x *InspectVXLANResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectVXLANResponse.ProtoReflect.Descriptor instead.
 func (*InspectVXLANResponse) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{21}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *InspectVXLANResponse) GetNodeId() string {
@@ -1973,6 +2343,13 @@ func (x *InspectVXLANResponse) GetVethPairs() []*VethEntry {
 	return nil
 }
 
+func (x *InspectVXLANResponse) GetWorkspaces() []*WorkspaceVXLANState {
+	if x != nil {
+		return x.Workspaces
+	}
+	return nil
+}
+
 type GetContainerLogsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ReplicaId     string                 `protobuf:"bytes,1,opt,name=replica_id,json=replicaId,proto3" json:"replica_id,omitempty"`
@@ -1985,7 +2362,7 @@ type GetContainerLogsRequest struct {
 
 func (x *GetContainerLogsRequest) Reset() {
 	*x = GetContainerLogsRequest{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[22]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1997,7 +2374,7 @@ func (x *GetContainerLogsRequest) String() string {
 func (*GetContainerLogsRequest) ProtoMessage() {}
 
 func (x *GetContainerLogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[22]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2010,7 +2387,7 @@ func (x *GetContainerLogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetContainerLogsRequest.ProtoReflect.Descriptor instead.
 func (*GetContainerLogsRequest) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{22}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *GetContainerLogsRequest) GetReplicaId() string {
@@ -2049,7 +2426,7 @@ type HealthCheckRequest struct {
 
 func (x *HealthCheckRequest) Reset() {
 	*x = HealthCheckRequest{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[23]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2061,7 +2438,7 @@ func (x *HealthCheckRequest) String() string {
 func (*HealthCheckRequest) ProtoMessage() {}
 
 func (x *HealthCheckRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[23]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2074,7 +2451,7 @@ func (x *HealthCheckRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthCheckRequest.ProtoReflect.Descriptor instead.
 func (*HealthCheckRequest) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{23}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{25}
 }
 
 type HealthCheckResponse struct {
@@ -2089,7 +2466,7 @@ type HealthCheckResponse struct {
 
 func (x *HealthCheckResponse) Reset() {
 	*x = HealthCheckResponse{}
-	mi := &file_cluster_v1_cluster_proto_msgTypes[24]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2101,7 +2478,7 @@ func (x *HealthCheckResponse) String() string {
 func (*HealthCheckResponse) ProtoMessage() {}
 
 func (x *HealthCheckResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cluster_v1_cluster_proto_msgTypes[24]
+	mi := &file_cluster_v1_cluster_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2114,7 +2491,7 @@ func (x *HealthCheckResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthCheckResponse.ProtoReflect.Descriptor instead.
 func (*HealthCheckResponse) Descriptor() ([]byte, []int) {
-	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{24}
+	return file_cluster_v1_cluster_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *HealthCheckResponse) GetNodeId() string {
@@ -2174,7 +2551,21 @@ const file_cluster_v1_cluster_proto_rawDesc = "" +
 	"gateway_ip\x18\x06 \x01(\tR\tgatewayIp\x12\x10\n" +
 	"\x03vni\x18\a \x01(\rR\x03vni\x12\x1d\n" +
 	"\n" +
-	"vxlan_port\x18\b \x01(\x05R\tvxlanPort\"\xf9\x03\n" +
+	"vxlan_port\x18\b \x01(\x05R\tvxlanPort\"\xeb\x02\n" +
+	"\x10WorkspaceNetwork\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12%\n" +
+	"\x0eworkspace_name\x18\x02 \x01(\tR\rworkspaceName\x12\x10\n" +
+	"\x03vni\x18\x03 \x01(\rR\x03vni\x12\x1d\n" +
+	"\n" +
+	"vxlan_port\x18\x04 \x01(\x05R\tvxlanPort\x12!\n" +
+	"\fnetwork_cidr\x18\x05 \x01(\tR\vnetworkCidr\x12(\n" +
+	"\x10node_subnet_cidr\x18\x06 \x01(\tR\x0enodeSubnetCidr\x12&\n" +
+	"\x0fnode_gateway_ip\x18\a \x01(\tR\rnodeGatewayIp\x12\x1f\n" +
+	"\vbridge_name\x18\b \x01(\tR\n" +
+	"bridgeName\x12\x19\n" +
+	"\bvtep_mac\x18\t \x01(\tR\avtepMac\x12+\n" +
+	"\x05peers\x18\n" +
+	" \x03(\v2\x15.cluster.v1.VXLANPeerR\x05peers\"\xf9\x03\n" +
 	"\x13RegisterNodeRequest\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x1d\n" +
@@ -2192,7 +2583,7 @@ const file_cluster_v1_cluster_proto_rawDesc = "" +
 	"\x06labels\x18\v \x03(\v2+.cluster.v1.RegisterNodeRequest.LabelsEntryR\x06labels\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x95\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd3\x02\n" +
 	"\x14RegisterNodeResponse\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12!\n" +
 	"\fcluster_cidr\x18\x02 \x01(\tR\vclusterCidr\x12)\n" +
@@ -2203,7 +2594,10 @@ const file_cluster_v1_cluster_proto_rawDesc = "" +
 	"\n" +
 	"vxlan_port\x18\x06 \x01(\x05R\tvxlanPort\x12+\n" +
 	"\x05peers\x18\a \x03(\v2\x15.cluster.v1.VXLANPeerR\x05peers\x12\x19\n" +
-	"\bvtep_mac\x18\b \x01(\tR\avtepMac\"\xaf\x02\n" +
+	"\bvtep_mac\x18\b \x01(\tR\avtepMac\x12<\n" +
+	"\n" +
+	"workspaces\x18\t \x03(\v2\x1c.cluster.v1.WorkspaceNetworkR\n" +
+	"workspaces\"\xe4\x02\n" +
 	"\x15ContainerStatusReport\x12\x1d\n" +
 	"\n" +
 	"replica_id\x18\x01 \x01(\tR\treplicaId\x12\x1d\n" +
@@ -2219,7 +2613,9 @@ const file_cluster_v1_cluster_proto_rawDesc = "" +
 	"\vcpu_percent\x18\t \x01(\x01R\n" +
 	"cpuPercent\x12\x1b\n" +
 	"\tmemory_mb\x18\n" +
-	" \x01(\x03R\bmemoryMb\"\xfd\x01\n" +
+	" \x01(\x03R\bmemoryMb\x12!\n" +
+	"\fworkspace_id\x18\v \x01(\tR\vworkspaceId\x12\x10\n" +
+	"\x03vni\x18\f \x01(\rR\x03vni\"\xfd\x01\n" +
 	"\x10HeartbeatRequest\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x127\n" +
 	"\tresources\x18\x02 \x01(\v2\x19.cluster.v1.NodeResourcesR\tresources\x12A\n" +
@@ -2242,16 +2638,19 @@ const file_cluster_v1_cluster_proto_rawDesc = "" +
 	"\x10deploy_container\x18\v \x01(\v2\".cluster.v1.DeployContainerCommandH\x00R\x0fdeployContainer\x12I\n" +
 	"\x0estop_container\x18\f \x01(\v2 .cluster.v1.StopContainerCommandH\x00R\rstopContainer\x12M\n" +
 	"\x10build_and_deploy\x18\r \x01(\v2!.cluster.v1.BuildAndDeployCommandH\x00R\x0ebuildAndDeployB\t\n" +
-	"\apayload\"u\n" +
+	"\apayload\"\xb3\x01\n" +
 	"\x15SyncVXLANPeersCommand\x12\x10\n" +
 	"\x03vni\x18\x01 \x01(\rR\x03vni\x12\x1d\n" +
 	"\n" +
 	"vxlan_port\x18\x02 \x01(\x05R\tvxlanPort\x12+\n" +
-	"\x05peers\x18\x03 \x03(\v2\x15.cluster.v1.VXLANPeerR\x05peers\"m\n" +
+	"\x05peers\x18\x03 \x03(\v2\x15.cluster.v1.VXLANPeerR\x05peers\x12<\n" +
+	"\n" +
+	"workspaces\x18\x04 \x03(\v2\x1c.cluster.v1.WorkspaceNetworkR\n" +
+	"workspaces\"m\n" +
 	"\vPortMapping\x12%\n" +
 	"\x0econtainer_port\x18\x01 \x01(\x05R\rcontainerPort\x12\x1b\n" +
 	"\thost_port\x18\x02 \x01(\x05R\bhostPort\x12\x1a\n" +
-	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\xf3\x03\n" +
+	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\xa8\x04\n" +
 	"\x16DeployContainerCommand\x12\x1d\n" +
 	"\n" +
 	"service_id\x18\x01 \x01(\tR\tserviceId\x12!\n" +
@@ -2270,10 +2669,12 @@ const file_cluster_v1_cluster_proto_rawDesc = "" +
 	"\acommand\x18\n" +
 	" \x03(\tR\acommand\x12&\n" +
 	"\x0fmemory_limit_mb\x18\v \x01(\x03R\rmemoryLimitMb\x12\x1b\n" +
-	"\tcpu_limit\x18\f \x01(\x01R\bcpuLimit\x1a6\n" +
+	"\tcpu_limit\x18\f \x01(\x01R\bcpuLimit\x12!\n" +
+	"\fworkspace_id\x18\r \x01(\tR\vworkspaceId\x12\x10\n" +
+	"\x03vni\x18\x0e \x01(\rR\x03vni\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x96\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcb\x01\n" +
 	"\x14StopContainerCommand\x12\x1d\n" +
 	"\n" +
 	"service_id\x18\x01 \x01(\tR\tserviceId\x12\x1d\n" +
@@ -2281,7 +2682,9 @@ const file_cluster_v1_cluster_proto_rawDesc = "" +
 	"replica_id\x18\x02 \x01(\tR\treplicaId\x12!\n" +
 	"\fcontainer_id\x18\x03 \x01(\tR\vcontainerId\x12\x1d\n" +
 	"\n" +
-	"overlay_ip\x18\x04 \x01(\tR\toverlayIp\"\xc6\x05\n" +
+	"overlay_ip\x18\x04 \x01(\tR\toverlayIp\x12!\n" +
+	"\fworkspace_id\x18\x05 \x01(\tR\vworkspaceId\x12\x10\n" +
+	"\x03vni\x18\x06 \x01(\rR\x03vni\"\xc6\x05\n" +
 	"\x15BuildAndDeployCommand\x12\x1d\n" +
 	"\n" +
 	"service_id\x18\x01 \x01(\tR\tserviceId\x12!\n" +
@@ -2305,7 +2708,7 @@ const file_cluster_v1_cluster_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a<\n" +
 	"\x0eBuildArgsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xde\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x93\x03\n" +
 	"\rCommandResult\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x17\n" +
@@ -2323,7 +2726,9 @@ const file_cluster_v1_cluster_proto_rawDesc = "" +
 	"\n" +
 	"overlay_ip\x18\n" +
 	" \x01(\tR\toverlayIp\x12\x10\n" +
-	"\x03pid\x18\v \x01(\x05R\x03pid\"\xb7\x01\n" +
+	"\x03pid\x18\v \x01(\x05R\x03pid\x12!\n" +
+	"\fworkspace_id\x18\f \x01(\tR\vworkspaceId\x12\x10\n" +
+	"\x03vni\x18\r \x01(\rR\x03vni\"\xb7\x01\n" +
 	"\bLogChunk\x12\x1b\n" +
 	"\ttarget_id\x18\x01 \x01(\tR\btargetId\x12\x1d\n" +
 	"\n" +
@@ -2331,9 +2736,10 @@ const file_cluster_v1_cluster_proto_rawDesc = "" +
 	"\anode_id\x18\x03 \x01(\tR\x06nodeId\x12\x16\n" +
 	"\x06stream\x18\x04 \x01(\tR\x06stream\x12\x12\n" +
 	"\x04line\x18\x05 \x01(\tR\x04line\x12*\n" +
-	"\x11timestamp_unix_ms\x18\x06 \x01(\x03R\x0ftimestampUnixMs\".\n" +
+	"\x11timestamp_unix_ms\x18\x06 \x01(\x03R\x0ftimestampUnixMs\"Q\n" +
 	"\x13InspectVXLANRequest\x12\x17\n" +
-	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"\x96\x01\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\"\x96\x01\n" +
 	"\bFDBEntry\x12\x1f\n" +
 	"\vmac_address\x18\x01 \x01(\tR\n" +
 	"macAddress\x12&\n" +
@@ -2347,7 +2753,7 @@ const file_cluster_v1_cluster_proto_rawDesc = "" +
 	"\x10destination_cidr\x18\x01 \x01(\tR\x0fdestinationCidr\x12\x18\n" +
 	"\agateway\x18\x02 \x01(\tR\agateway\x12%\n" +
 	"\x0einterface_name\x18\x03 \x01(\tR\rinterfaceName\x12\x1a\n" +
-	"\bprotocol\x18\x04 \x01(\tR\bprotocol\"\xcd\x01\n" +
+	"\bprotocol\x18\x04 \x01(\tR\bprotocol\"\x82\x02\n" +
 	"\tVethEntry\x12\x1b\n" +
 	"\thost_veth\x18\x01 \x01(\tR\bhostVeth\x12%\n" +
 	"\x0econtainer_veth\x18\x02 \x01(\tR\rcontainerVeth\x12\x1d\n" +
@@ -2358,7 +2764,30 @@ const file_cluster_v1_cluster_proto_rawDesc = "" +
 	"\vmac_address\x18\x05 \x01(\tR\n" +
 	"macAddress\x12\x1d\n" +
 	"\n" +
-	"netns_path\x18\x06 \x01(\tR\tnetnsPath\"\xe9\x03\n" +
+	"netns_path\x18\x06 \x01(\tR\tnetnsPath\x12!\n" +
+	"\fworkspace_id\x18\a \x01(\tR\vworkspaceId\x12\x10\n" +
+	"\x03vni\x18\b \x01(\rR\x03vni\"\x83\x04\n" +
+	"\x13WorkspaceVXLANState\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12%\n" +
+	"\x0eworkspace_name\x18\x02 \x01(\tR\rworkspaceName\x12\x1f\n" +
+	"\vbridge_name\x18\x03 \x01(\tR\n" +
+	"bridgeName\x12'\n" +
+	"\x0fvxlan_interface\x18\x04 \x01(\tR\x0evxlanInterface\x12\x10\n" +
+	"\x03vni\x18\x05 \x01(\rR\x03vni\x12\x19\n" +
+	"\budp_port\x18\x06 \x01(\x05R\audpPort\x12\x19\n" +
+	"\bvtep_mac\x18\a \x01(\tR\avtepMac\x12!\n" +
+	"\fnetwork_cidr\x18\b \x01(\tR\vnetworkCidr\x12\x1f\n" +
+	"\vsubnet_cidr\x18\t \x01(\tR\n" +
+	"subnetCidr\x12\x1d\n" +
+	"\n" +
+	"gateway_ip\x18\n" +
+	" \x01(\tR\tgatewayIp\x12\x10\n" +
+	"\x03mtu\x18\v \x01(\x05R\x03mtu\x125\n" +
+	"\vfdb_entries\x18\f \x03(\v2\x14.cluster.v1.FDBEntryR\n" +
+	"fdbEntries\x12.\n" +
+	"\x06routes\x18\r \x03(\v2\x16.cluster.v1.RouteEntryR\x06routes\x124\n" +
+	"\n" +
+	"veth_pairs\x18\x0e \x03(\v2\x15.cluster.v1.VethEntryR\tvethPairs\"\xaa\x04\n" +
 	"\x14InspectVXLANResponse\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x16\n" +
 	"\x06driver\x18\x02 \x01(\tR\x06driver\x12\x1f\n" +
@@ -2380,7 +2809,10 @@ const file_cluster_v1_cluster_proto_rawDesc = "" +
 	"fdbEntries\x12.\n" +
 	"\x06routes\x18\r \x03(\v2\x16.cluster.v1.RouteEntryR\x06routes\x124\n" +
 	"\n" +
-	"veth_pairs\x18\x0e \x03(\v2\x15.cluster.v1.VethEntryR\tvethPairs\"\x87\x01\n" +
+	"veth_pairs\x18\x0e \x03(\v2\x15.cluster.v1.VethEntryR\tvethPairs\x12?\n" +
+	"\n" +
+	"workspaces\x18\x0f \x03(\v2\x1f.cluster.v1.WorkspaceVXLANStateR\n" +
+	"workspaces\"\x87\x01\n" +
 	"\x17GetContainerLogsRequest\x12\x1d\n" +
 	"\n" +
 	"replica_id\x18\x01 \x01(\tR\treplicaId\x12!\n" +
@@ -2417,80 +2849,89 @@ func file_cluster_v1_cluster_proto_rawDescGZIP() []byte {
 	return file_cluster_v1_cluster_proto_rawDescData
 }
 
-var file_cluster_v1_cluster_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_cluster_v1_cluster_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_cluster_v1_cluster_proto_goTypes = []any{
 	(*Ack)(nil),                     // 0: cluster.v1.Ack
 	(*NodeResources)(nil),           // 1: cluster.v1.NodeResources
 	(*VXLANPeer)(nil),               // 2: cluster.v1.VXLANPeer
-	(*RegisterNodeRequest)(nil),     // 3: cluster.v1.RegisterNodeRequest
-	(*RegisterNodeResponse)(nil),    // 4: cluster.v1.RegisterNodeResponse
-	(*ContainerStatusReport)(nil),   // 5: cluster.v1.ContainerStatusReport
-	(*HeartbeatRequest)(nil),        // 6: cluster.v1.HeartbeatRequest
-	(*HeartbeatResponse)(nil),       // 7: cluster.v1.HeartbeatResponse
-	(*WatchCommandsRequest)(nil),    // 8: cluster.v1.WatchCommandsRequest
-	(*NodeCommand)(nil),             // 9: cluster.v1.NodeCommand
-	(*SyncVXLANPeersCommand)(nil),   // 10: cluster.v1.SyncVXLANPeersCommand
-	(*PortMapping)(nil),             // 11: cluster.v1.PortMapping
-	(*DeployContainerCommand)(nil),  // 12: cluster.v1.DeployContainerCommand
-	(*StopContainerCommand)(nil),    // 13: cluster.v1.StopContainerCommand
-	(*BuildAndDeployCommand)(nil),   // 14: cluster.v1.BuildAndDeployCommand
-	(*CommandResult)(nil),           // 15: cluster.v1.CommandResult
-	(*LogChunk)(nil),                // 16: cluster.v1.LogChunk
-	(*InspectVXLANRequest)(nil),     // 17: cluster.v1.InspectVXLANRequest
-	(*FDBEntry)(nil),                // 18: cluster.v1.FDBEntry
-	(*RouteEntry)(nil),              // 19: cluster.v1.RouteEntry
-	(*VethEntry)(nil),               // 20: cluster.v1.VethEntry
-	(*InspectVXLANResponse)(nil),    // 21: cluster.v1.InspectVXLANResponse
-	(*GetContainerLogsRequest)(nil), // 22: cluster.v1.GetContainerLogsRequest
-	(*HealthCheckRequest)(nil),      // 23: cluster.v1.HealthCheckRequest
-	(*HealthCheckResponse)(nil),     // 24: cluster.v1.HealthCheckResponse
-	nil,                             // 25: cluster.v1.RegisterNodeRequest.LabelsEntry
-	nil,                             // 26: cluster.v1.DeployContainerCommand.EnvEntry
-	nil,                             // 27: cluster.v1.BuildAndDeployCommand.ContextFilesEntry
-	nil,                             // 28: cluster.v1.BuildAndDeployCommand.BuildArgsEntry
+	(*WorkspaceNetwork)(nil),        // 3: cluster.v1.WorkspaceNetwork
+	(*RegisterNodeRequest)(nil),     // 4: cluster.v1.RegisterNodeRequest
+	(*RegisterNodeResponse)(nil),    // 5: cluster.v1.RegisterNodeResponse
+	(*ContainerStatusReport)(nil),   // 6: cluster.v1.ContainerStatusReport
+	(*HeartbeatRequest)(nil),        // 7: cluster.v1.HeartbeatRequest
+	(*HeartbeatResponse)(nil),       // 8: cluster.v1.HeartbeatResponse
+	(*WatchCommandsRequest)(nil),    // 9: cluster.v1.WatchCommandsRequest
+	(*NodeCommand)(nil),             // 10: cluster.v1.NodeCommand
+	(*SyncVXLANPeersCommand)(nil),   // 11: cluster.v1.SyncVXLANPeersCommand
+	(*PortMapping)(nil),             // 12: cluster.v1.PortMapping
+	(*DeployContainerCommand)(nil),  // 13: cluster.v1.DeployContainerCommand
+	(*StopContainerCommand)(nil),    // 14: cluster.v1.StopContainerCommand
+	(*BuildAndDeployCommand)(nil),   // 15: cluster.v1.BuildAndDeployCommand
+	(*CommandResult)(nil),           // 16: cluster.v1.CommandResult
+	(*LogChunk)(nil),                // 17: cluster.v1.LogChunk
+	(*InspectVXLANRequest)(nil),     // 18: cluster.v1.InspectVXLANRequest
+	(*FDBEntry)(nil),                // 19: cluster.v1.FDBEntry
+	(*RouteEntry)(nil),              // 20: cluster.v1.RouteEntry
+	(*VethEntry)(nil),               // 21: cluster.v1.VethEntry
+	(*WorkspaceVXLANState)(nil),     // 22: cluster.v1.WorkspaceVXLANState
+	(*InspectVXLANResponse)(nil),    // 23: cluster.v1.InspectVXLANResponse
+	(*GetContainerLogsRequest)(nil), // 24: cluster.v1.GetContainerLogsRequest
+	(*HealthCheckRequest)(nil),      // 25: cluster.v1.HealthCheckRequest
+	(*HealthCheckResponse)(nil),     // 26: cluster.v1.HealthCheckResponse
+	nil,                             // 27: cluster.v1.RegisterNodeRequest.LabelsEntry
+	nil,                             // 28: cluster.v1.DeployContainerCommand.EnvEntry
+	nil,                             // 29: cluster.v1.BuildAndDeployCommand.ContextFilesEntry
+	nil,                             // 30: cluster.v1.BuildAndDeployCommand.BuildArgsEntry
 }
 var file_cluster_v1_cluster_proto_depIdxs = []int32{
-	1,  // 0: cluster.v1.RegisterNodeRequest.resources:type_name -> cluster.v1.NodeResources
-	25, // 1: cluster.v1.RegisterNodeRequest.labels:type_name -> cluster.v1.RegisterNodeRequest.LabelsEntry
-	2,  // 2: cluster.v1.RegisterNodeResponse.peers:type_name -> cluster.v1.VXLANPeer
-	1,  // 3: cluster.v1.HeartbeatRequest.resources:type_name -> cluster.v1.NodeResources
-	5,  // 4: cluster.v1.HeartbeatRequest.containers:type_name -> cluster.v1.ContainerStatusReport
-	10, // 5: cluster.v1.NodeCommand.sync_vxlan_peers:type_name -> cluster.v1.SyncVXLANPeersCommand
-	12, // 6: cluster.v1.NodeCommand.deploy_container:type_name -> cluster.v1.DeployContainerCommand
-	13, // 7: cluster.v1.NodeCommand.stop_container:type_name -> cluster.v1.StopContainerCommand
-	14, // 8: cluster.v1.NodeCommand.build_and_deploy:type_name -> cluster.v1.BuildAndDeployCommand
-	2,  // 9: cluster.v1.SyncVXLANPeersCommand.peers:type_name -> cluster.v1.VXLANPeer
-	26, // 10: cluster.v1.DeployContainerCommand.env:type_name -> cluster.v1.DeployContainerCommand.EnvEntry
-	11, // 11: cluster.v1.DeployContainerCommand.ports:type_name -> cluster.v1.PortMapping
-	27, // 12: cluster.v1.BuildAndDeployCommand.context_files:type_name -> cluster.v1.BuildAndDeployCommand.ContextFilesEntry
-	28, // 13: cluster.v1.BuildAndDeployCommand.build_args:type_name -> cluster.v1.BuildAndDeployCommand.BuildArgsEntry
-	12, // 14: cluster.v1.BuildAndDeployCommand.deploy_after_build:type_name -> cluster.v1.DeployContainerCommand
-	18, // 15: cluster.v1.InspectVXLANResponse.fdb_entries:type_name -> cluster.v1.FDBEntry
-	19, // 16: cluster.v1.InspectVXLANResponse.routes:type_name -> cluster.v1.RouteEntry
-	20, // 17: cluster.v1.InspectVXLANResponse.veth_pairs:type_name -> cluster.v1.VethEntry
-	3,  // 18: cluster.v1.ControlPlaneService.RegisterNode:input_type -> cluster.v1.RegisterNodeRequest
-	6,  // 19: cluster.v1.ControlPlaneService.Heartbeat:input_type -> cluster.v1.HeartbeatRequest
-	8,  // 20: cluster.v1.ControlPlaneService.WatchCommands:input_type -> cluster.v1.WatchCommandsRequest
-	15, // 21: cluster.v1.ControlPlaneService.ReportCommandResult:input_type -> cluster.v1.CommandResult
-	16, // 22: cluster.v1.ControlPlaneService.StreamBuildLogs:input_type -> cluster.v1.LogChunk
-	16, // 23: cluster.v1.ControlPlaneService.StreamContainerLogs:input_type -> cluster.v1.LogChunk
-	17, // 24: cluster.v1.WorkerService.InspectVXLAN:input_type -> cluster.v1.InspectVXLANRequest
-	22, // 25: cluster.v1.WorkerService.GetContainerLogs:input_type -> cluster.v1.GetContainerLogsRequest
-	23, // 26: cluster.v1.WorkerService.HealthCheck:input_type -> cluster.v1.HealthCheckRequest
-	4,  // 27: cluster.v1.ControlPlaneService.RegisterNode:output_type -> cluster.v1.RegisterNodeResponse
-	7,  // 28: cluster.v1.ControlPlaneService.Heartbeat:output_type -> cluster.v1.HeartbeatResponse
-	9,  // 29: cluster.v1.ControlPlaneService.WatchCommands:output_type -> cluster.v1.NodeCommand
-	0,  // 30: cluster.v1.ControlPlaneService.ReportCommandResult:output_type -> cluster.v1.Ack
-	0,  // 31: cluster.v1.ControlPlaneService.StreamBuildLogs:output_type -> cluster.v1.Ack
-	0,  // 32: cluster.v1.ControlPlaneService.StreamContainerLogs:output_type -> cluster.v1.Ack
-	21, // 33: cluster.v1.WorkerService.InspectVXLAN:output_type -> cluster.v1.InspectVXLANResponse
-	16, // 34: cluster.v1.WorkerService.GetContainerLogs:output_type -> cluster.v1.LogChunk
-	24, // 35: cluster.v1.WorkerService.HealthCheck:output_type -> cluster.v1.HealthCheckResponse
-	27, // [27:36] is the sub-list for method output_type
-	18, // [18:27] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	2,  // 0: cluster.v1.WorkspaceNetwork.peers:type_name -> cluster.v1.VXLANPeer
+	1,  // 1: cluster.v1.RegisterNodeRequest.resources:type_name -> cluster.v1.NodeResources
+	27, // 2: cluster.v1.RegisterNodeRequest.labels:type_name -> cluster.v1.RegisterNodeRequest.LabelsEntry
+	2,  // 3: cluster.v1.RegisterNodeResponse.peers:type_name -> cluster.v1.VXLANPeer
+	3,  // 4: cluster.v1.RegisterNodeResponse.workspaces:type_name -> cluster.v1.WorkspaceNetwork
+	1,  // 5: cluster.v1.HeartbeatRequest.resources:type_name -> cluster.v1.NodeResources
+	6,  // 6: cluster.v1.HeartbeatRequest.containers:type_name -> cluster.v1.ContainerStatusReport
+	11, // 7: cluster.v1.NodeCommand.sync_vxlan_peers:type_name -> cluster.v1.SyncVXLANPeersCommand
+	13, // 8: cluster.v1.NodeCommand.deploy_container:type_name -> cluster.v1.DeployContainerCommand
+	14, // 9: cluster.v1.NodeCommand.stop_container:type_name -> cluster.v1.StopContainerCommand
+	15, // 10: cluster.v1.NodeCommand.build_and_deploy:type_name -> cluster.v1.BuildAndDeployCommand
+	2,  // 11: cluster.v1.SyncVXLANPeersCommand.peers:type_name -> cluster.v1.VXLANPeer
+	3,  // 12: cluster.v1.SyncVXLANPeersCommand.workspaces:type_name -> cluster.v1.WorkspaceNetwork
+	28, // 13: cluster.v1.DeployContainerCommand.env:type_name -> cluster.v1.DeployContainerCommand.EnvEntry
+	12, // 14: cluster.v1.DeployContainerCommand.ports:type_name -> cluster.v1.PortMapping
+	29, // 15: cluster.v1.BuildAndDeployCommand.context_files:type_name -> cluster.v1.BuildAndDeployCommand.ContextFilesEntry
+	30, // 16: cluster.v1.BuildAndDeployCommand.build_args:type_name -> cluster.v1.BuildAndDeployCommand.BuildArgsEntry
+	13, // 17: cluster.v1.BuildAndDeployCommand.deploy_after_build:type_name -> cluster.v1.DeployContainerCommand
+	19, // 18: cluster.v1.WorkspaceVXLANState.fdb_entries:type_name -> cluster.v1.FDBEntry
+	20, // 19: cluster.v1.WorkspaceVXLANState.routes:type_name -> cluster.v1.RouteEntry
+	21, // 20: cluster.v1.WorkspaceVXLANState.veth_pairs:type_name -> cluster.v1.VethEntry
+	19, // 21: cluster.v1.InspectVXLANResponse.fdb_entries:type_name -> cluster.v1.FDBEntry
+	20, // 22: cluster.v1.InspectVXLANResponse.routes:type_name -> cluster.v1.RouteEntry
+	21, // 23: cluster.v1.InspectVXLANResponse.veth_pairs:type_name -> cluster.v1.VethEntry
+	22, // 24: cluster.v1.InspectVXLANResponse.workspaces:type_name -> cluster.v1.WorkspaceVXLANState
+	4,  // 25: cluster.v1.ControlPlaneService.RegisterNode:input_type -> cluster.v1.RegisterNodeRequest
+	7,  // 26: cluster.v1.ControlPlaneService.Heartbeat:input_type -> cluster.v1.HeartbeatRequest
+	9,  // 27: cluster.v1.ControlPlaneService.WatchCommands:input_type -> cluster.v1.WatchCommandsRequest
+	16, // 28: cluster.v1.ControlPlaneService.ReportCommandResult:input_type -> cluster.v1.CommandResult
+	17, // 29: cluster.v1.ControlPlaneService.StreamBuildLogs:input_type -> cluster.v1.LogChunk
+	17, // 30: cluster.v1.ControlPlaneService.StreamContainerLogs:input_type -> cluster.v1.LogChunk
+	18, // 31: cluster.v1.WorkerService.InspectVXLAN:input_type -> cluster.v1.InspectVXLANRequest
+	24, // 32: cluster.v1.WorkerService.GetContainerLogs:input_type -> cluster.v1.GetContainerLogsRequest
+	25, // 33: cluster.v1.WorkerService.HealthCheck:input_type -> cluster.v1.HealthCheckRequest
+	5,  // 34: cluster.v1.ControlPlaneService.RegisterNode:output_type -> cluster.v1.RegisterNodeResponse
+	8,  // 35: cluster.v1.ControlPlaneService.Heartbeat:output_type -> cluster.v1.HeartbeatResponse
+	10, // 36: cluster.v1.ControlPlaneService.WatchCommands:output_type -> cluster.v1.NodeCommand
+	0,  // 37: cluster.v1.ControlPlaneService.ReportCommandResult:output_type -> cluster.v1.Ack
+	0,  // 38: cluster.v1.ControlPlaneService.StreamBuildLogs:output_type -> cluster.v1.Ack
+	0,  // 39: cluster.v1.ControlPlaneService.StreamContainerLogs:output_type -> cluster.v1.Ack
+	23, // 40: cluster.v1.WorkerService.InspectVXLAN:output_type -> cluster.v1.InspectVXLANResponse
+	17, // 41: cluster.v1.WorkerService.GetContainerLogs:output_type -> cluster.v1.LogChunk
+	26, // 42: cluster.v1.WorkerService.HealthCheck:output_type -> cluster.v1.HealthCheckResponse
+	34, // [34:43] is the sub-list for method output_type
+	25, // [25:34] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_cluster_v1_cluster_proto_init() }
@@ -2498,7 +2939,7 @@ func file_cluster_v1_cluster_proto_init() {
 	if File_cluster_v1_cluster_proto != nil {
 		return
 	}
-	file_cluster_v1_cluster_proto_msgTypes[9].OneofWrappers = []any{
+	file_cluster_v1_cluster_proto_msgTypes[10].OneofWrappers = []any{
 		(*NodeCommand_SyncVxlanPeers)(nil),
 		(*NodeCommand_DeployContainer)(nil),
 		(*NodeCommand_StopContainer)(nil),
@@ -2510,7 +2951,7 @@ func file_cluster_v1_cluster_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cluster_v1_cluster_proto_rawDesc), len(file_cluster_v1_cluster_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   29,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

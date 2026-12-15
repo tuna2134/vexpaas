@@ -41,11 +41,18 @@ export const api = {
     req<VXLANInspection>(`/api/v1/nodes/${encodeURIComponent(id)}/vxlan`),
 
   listProjects: () => req<Project[]>("/api/v1/projects"),
-  createProject: (name: string, description: string) =>
+  createProject: (payload: {
+    name: string;
+    description?: string;
+    network_cidr?: string;
+    vni?: number;
+  }) =>
     req<Project>("/api/v1/projects", {
       method: "POST",
-      body: JSON.stringify({ name, description }),
+      body: JSON.stringify(payload),
     }),
+  deleteProject: (id: string) =>
+    req(`/api/v1/projects/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   listServices: () => req<Service[]>("/api/v1/services"),
   getService: (id: string) => req<Service>(`/api/v1/services/${encodeURIComponent(id)}`),

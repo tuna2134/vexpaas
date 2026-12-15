@@ -35,7 +35,7 @@ const (
 // Worker nodes connect here to register, send heartbeats, receive commands,
 // and stream build/container logs.
 type ControlPlaneServiceClient interface {
-	// Worker joins the cluster and receives its VXLAN subnet allocation & peer list.
+	// Worker joins the cluster and receives its VXLAN subnet allocations & workspace networks.
 	RegisterNode(ctx context.Context, in *RegisterNodeRequest, opts ...grpc.CallOption) (*RegisterNodeResponse, error)
 	// Periodic health & container status report from worker to master.
 	Heartbeat(ctx context.Context, in *HeartbeatRequest, opts ...grpc.CallOption) (*HeartbeatResponse, error)
@@ -140,7 +140,7 @@ type ControlPlaneService_StreamContainerLogsClient = grpc.ClientStreamingClient[
 // Worker nodes connect here to register, send heartbeats, receive commands,
 // and stream build/container logs.
 type ControlPlaneServiceServer interface {
-	// Worker joins the cluster and receives its VXLAN subnet allocation & peer list.
+	// Worker joins the cluster and receives its VXLAN subnet allocations & workspace networks.
 	RegisterNode(context.Context, *RegisterNodeRequest) (*RegisterNodeResponse, error)
 	// Periodic health & container status report from worker to master.
 	Heartbeat(context.Context, *HeartbeatRequest) (*HeartbeatResponse, error)
@@ -332,7 +332,7 @@ const (
 //
 // WorkerService runs on each Worker node for direct Master -> Worker RPCs.
 type WorkerServiceClient interface {
-	// Inspect live VXLAN bridge, interface, FDB entries, routes, and veth pairs.
+	// Inspect live per-workspace VXLAN bridges, interfaces, FDB entries, routes, and veth pairs.
 	InspectVXLAN(ctx context.Context, in *InspectVXLANRequest, opts ...grpc.CallOption) (*InspectVXLANResponse, error)
 	// Pull/stream recent and live logs for a specific container.
 	GetContainerLogs(ctx context.Context, in *GetContainerLogsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[LogChunk], error)
@@ -393,7 +393,7 @@ func (c *workerServiceClient) HealthCheck(ctx context.Context, in *HealthCheckRe
 //
 // WorkerService runs on each Worker node for direct Master -> Worker RPCs.
 type WorkerServiceServer interface {
-	// Inspect live VXLAN bridge, interface, FDB entries, routes, and veth pairs.
+	// Inspect live per-workspace VXLAN bridges, interfaces, FDB entries, routes, and veth pairs.
 	InspectVXLAN(context.Context, *InspectVXLANRequest) (*InspectVXLANResponse, error)
 	// Pull/stream recent and live logs for a specific container.
 	GetContainerLogs(*GetContainerLogsRequest, grpc.ServerStreamingServer[LogChunk]) error

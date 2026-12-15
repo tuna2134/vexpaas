@@ -47,31 +47,36 @@ type NodeResources struct {
 }
 
 type Node struct {
-	ID              string            `json:"id"`
-	Hostname        string            `json:"hostname"`
-	Role            string            `json:"role"` // "master" or "worker"
-	Status          NodeStatus        `json:"status"`
-	UnderlayIP      string            `json:"underlay_ip"`
-	WorkerGRPCAddr  string            `json:"worker_grpc_addr"`
-	VtepMAC         string            `json:"vtep_mac"`
-	SubnetCIDR      string            `json:"subnet_cidr"`
-	GatewayIP       string            `json:"gateway_ip"`
-	SubnetOctet     int               `json:"subnet_octet"`
-	RuntimeDriver   string            `json:"runtime_driver"`
-	VXLANDriver     string            `json:"vxlan_driver"`
-	BuilderDriver   string            `json:"builder_driver"`
-	Resources       NodeResources     `json:"resources"`
-	Labels          map[string]string `json:"labels,omitempty"`
-	VXLANFDBEntries int32             `json:"vxlan_fdb_entries"`
-	VXLANVethCount  int32             `json:"vxlan_veth_count"`
-	JoinedAt        time.Time         `json:"joined_at"`
-	LastHeartbeat   time.Time         `json:"last_heartbeat"`
+	ID               string            `json:"id"`
+	Hostname         string            `json:"hostname"`
+	Role             string            `json:"role"` // "master" or "worker"
+	Status           NodeStatus        `json:"status"`
+	UnderlayIP       string            `json:"underlay_ip"`
+	WorkerGRPCAddr   string            `json:"worker_grpc_addr"`
+	VtepMAC          string            `json:"vtep_mac"`
+	SubnetCIDR       string            `json:"subnet_cidr"`
+	GatewayIP        string            `json:"gateway_ip"`
+	SubnetOctet      int               `json:"subnet_octet"`
+	WorkspaceSubnets map[string]string `json:"workspace_subnets,omitempty"` // workspace_id -> /24 CIDR
+	RuntimeDriver    string            `json:"runtime_driver"`
+	VXLANDriver      string            `json:"vxlan_driver"`
+	BuilderDriver    string            `json:"builder_driver"`
+	Resources        NodeResources     `json:"resources"`
+	Labels           map[string]string `json:"labels,omitempty"`
+	VXLANFDBEntries  int32             `json:"vxlan_fdb_entries"`
+	VXLANVethCount   int32             `json:"vxlan_veth_count"`
+	JoinedAt         time.Time         `json:"joined_at"`
+	LastHeartbeat    time.Time         `json:"last_heartbeat"`
 }
 
+// Project represents an isolated Workspace with its own dedicated VXLAN VNI, /16 CIDR, and Linux bridge.
 type Project struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
+	VNI         uint32    `json:"vni"`
+	NetworkCIDR string    `json:"network_cidr"` // e.g., "10.240.0.0/16", "10.241.0.0/16"
+	BridgeName  string    `json:"bridge_name"`  // e.g., "vxpbr4200", "vxpbr4201"
 	CreatedAt   time.Time `json:"created_at"`
 }
 
@@ -94,6 +99,8 @@ type BuildConfig struct {
 type Replica struct {
 	ID          string    `json:"id"`
 	ServiceID   string    `json:"service_id"`
+	WorkspaceID string    `json:"workspace_id"`
+	VNI         uint32    `json:"vni"`
 	NodeID      string    `json:"node_id"`
 	NodeHost    string    `json:"node_host"`
 	ContainerID string    `json:"container_id"`
@@ -110,6 +117,8 @@ type Replica struct {
 type Service struct {
 	ID            string            `json:"id"`
 	ProjectID     string            `json:"project_id"`
+	WorkspaceVNI  uint32            `json:"workspace_vni"`
+	WorkspaceCIDR string            `json:"workspace_cidr"`
 	Name          string            `json:"name"`
 	Domain        string            `json:"domain"`
 	SourceType    SourceType        `json:"source_type"`
@@ -172,21 +181,41 @@ type VXLANVethEntry struct {
 	OverlayIP     string `json:"overlay_ip"`
 	MACAddress    string `json:"mac_address"`
 	NetnsPath     string `json:"netns_path"`
+	WorkspaceID   string `json:"workspace_id"`
+	VNI           uint32 `json:"vni"`
 }
 
-type VXLANInspection struct {
-	NodeID         string            `json:"node_id"`
-	Driver         string            `json:"driver"`
+type WorkspaceVXLANState struct {
+	WorkspaceID    string            `json:"workspace_id"`
+	WorkspaceName  string            `json:"workspace_name"`
 	BridgeName     string            `json:"bridge_name"`
 	VXLANInterface string            `json:"vxlan_interface"`
 	VNI            uint32            `json:"vni"`
 	UDPPort        int32             `json:"udp_port"`
-	UnderlayIP     string            `json:"underlay_ip"`
 	VtepMAC        string            `json:"vtep_mac"`
+	NetworkCIDR    string            `json:"network_cidr"`
 	SubnetCIDR     string            `json:"subnet_cidr"`
 	GatewayIP      string            `json:"gateway_ip"`
 	MTU            int32             `json:"mtu"`
 	FDBEntries     []VXLANFDBEntry   `json:"fdb_entries"`
 	Routes         []VXLANRouteEntry `json:"routes"`
 	VethPairs      []VXLANVethEntry  `json:"veth_pairs"`
+}
+
+type VXLANInspection struct {
+	NodeID         string                `json:"node_id"`
+	Driver         string                `json:"driver"`
+	BridgeName     string                `json:"bridge_name"`
+	VXLANInterface string                `json:"vxlan_interface"`
+	VNI            uint32                `json:"vni"`
+	UDPPort        int32                 `json:"udp_port"`
+	UnderlayIP     string                `json:"underlay_ip"`
+	VtepMAC        string                `json:"vtep_mac"`
+	SubnetCIDR     string                `json:"subnet_cidr"`
+	GatewayIP      string                `json:"gateway_ip"`
+	MTU            int32                 `json:"mtu"`
+	FDBEntries     []VXLANFDBEntry       `json:"fdb_entries"`
+	Routes         []VXLANRouteEntry     `json:"routes"`
+	VethPairs      []VXLANVethEntry      `json:"veth_pairs"`
+	Workspaces     []WorkspaceVXLANState `json:"workspaces"`
 }

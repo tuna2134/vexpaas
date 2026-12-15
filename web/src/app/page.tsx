@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import type { ClusterNode, ClusterSummary, Deployment, Project, Service } from "@/lib/types";
 import { Sidebar, type NavView } from "@/components/Sidebar";
 import { TopologyView } from "@/components/TopologyView";
+import { WorkspacesView } from "@/components/WorkspacesView";
 import { ServicesView } from "@/components/ServicesView";
 import { NodesView } from "@/components/NodesView";
 import { SettingsView } from "@/components/SettingsView";
@@ -15,6 +16,7 @@ import { VxlanInspectorModal } from "@/components/VxlanInspectorModal";
 
 export default function HomePage() {
   const [view, setView] = useState<NavView>("overview");
+  const [workspaceFilter, setWorkspaceFilter] = useState<string>("all");
   const [cluster, setCluster] = useState<ClusterSummary | null>(null);
   const [nodes, setNodes] = useState<ClusterNode[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -99,6 +101,7 @@ export default function HomePage() {
               <TopologyView
                 cluster={cluster}
                 nodes={nodes}
+                projects={projects}
                 services={services}
                 deployments={deployments}
                 onInspectVXLAN={(id) => setInspectNodeId(id)}
@@ -107,10 +110,25 @@ export default function HomePage() {
               />
             )}
 
+            {view === "workspaces" && (
+              <WorkspacesView
+                projects={projects}
+                nodes={nodes}
+                services={services}
+                onRefresh={fetchAll}
+                onFilterServicesByWorkspace={(wsId) => {
+                  setWorkspaceFilter(wsId);
+                  setView("services");
+                }}
+              />
+            )}
+
             {view === "services" && (
               <ServicesView
                 services={services}
                 projects={projects}
+                workspaceFilter={workspaceFilter}
+                onChangeWorkspaceFilter={setWorkspaceFilter}
                 onRefresh={fetchAll}
                 onSelectService={(svc) => setSelectedServiceId(svc.id)}
                 onOpenCreate={() => setCreateOpen(true)}
