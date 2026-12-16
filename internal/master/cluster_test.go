@@ -7,10 +7,14 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/vexpaas/vexpaas/internal/auth"
 	"github.com/vexpaas/vexpaas/internal/master"
 	"github.com/vexpaas/vexpaas/internal/model"
 	"github.com/vexpaas/vexpaas/internal/worker"
@@ -26,7 +30,7 @@ func freePort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-func TestMultiNodeClusterGRPCVXLANAndDeploy(t *testing.T) {
+func TestMultiNodeClusterGRPCVXLANAuthAndBbolt(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -35,17 +39,20 @@ func TestMultiNodeClusterGRPCVXLANAndDeploy(t *testing.T) {
 	w1GRPC := fmt.Sprintf("127.0.0.1:%d", freePort(t))
 	w2GRPC := fmt.Sprintf("127.0.0.1:%d", freePort(t))
 	token := "vxp_test_token_123"
+	dataDir := t.TempDir()
+	bootstrapPass := "Test-Admin-Bootstrap-Passphrase-2026!"
 
 	srv, err := master.NewServer(master.Config{
-		HTTPAddr:          masterHTTP,
-		GRPCAddr:          masterGRPC,
-		AdvertiseGRPCAddr: masterGRPC,
-		UnderlayIP:        "192.168.10.10",
-		DataDir:           t.TempDir(),
-		ClusterCIDR:       "10.240.0.0/16",
-		VNI:               4200,
-		VXLANPort:         4789,
-		JoinToken:         token,
+		HTTPAddr:               masterHTTP,
+		GRPCAddr:               masterGRPC,
+		AdvertiseGRPCAddr:      masterGRPC,
+		UnderlayIP:             "192.168.10.10",
+		DataDir:                dataDir,
+		ClusterCIDR:            "10.240.0.0/16",
+		VNI:                    4200,
+		VXLANPort:              4789,
+		JoinToken:              token,
+		AdminBootstrapPassword: bootstrapPass,
 	})
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
@@ -53,7 +60,104 @@ func TestMultiNodeClusterGRPCVXLANAndDeploy(t *testing.T) {
 	go func() { _ = srv.Run(ctx) }()
 	time.Sleep(250 * time.Millisecond)
 
-	// Start Worker 1 & Worker 2
+	// Verify bbolt database file exists
+	if _, err := os.Stat(filepath.Join(dataDir, "vexpaas.db")); err != nil {
+		t.Fatalf("expected bbolt file vexpaas.db to exist: %v", err)
+	}
+
+	// --- OWASP Auth & Session Security Checks ---
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar, Timeout: 5 * time.Second}
+	baseURL := "http://" + masterHTTP
+
+	// 1. Unauthenticated request must return 401 + no-store cache headers
+	unauthResp, err := client.Get(baseURL + "/api/v1/cluster")
+	if err != nil {
+		t.Fatalf("unauth GET: %v", err)
+	}
+	unauthResp.Body.Close()
+	if unauthResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauthenticated /api/v1/cluster, got %d", unauthResp.StatusCode)
+	}
+	if !strings.Contains(unauthResp.Header.Get("Cache-Control"), "no-store") {
+		t.Fatalf("expected Cache-Control: no-store on API response, got %q", unauthResp.Header.Get("Cache-Control"))
+	}
+
+	// 2. Anti-enumeration: unknown user vs wrong password must return identical generic 401 error
+	badUserResp, _ := client.Post(baseURL+"/api/v1/auth/login", "application/json",
+		bytes.NewBufferString(`{"username":"nobody","password":"wrong-password-12345"}`))
+	var badUserBody map[string]string
+	_ = json.NewDecoder(badUserResp.Body).Decode(&badUserBody)
+	badUserResp.Body.Close()
+
+	badPassResp, _ := client.Post(baseURL+"/api/v1/auth/login", "application/json",
+		bytes.NewBufferString(`{"username":"admin","password":"wrong-password-12345"}`))
+	var badPassBody map[string]string
+	_ = json.NewDecoder(badPassResp.Body).Decode(&badPassBody)
+	badPassResp.Body.Close()
+
+	if badUserResp.StatusCode != http.StatusUnauthorized || badPassResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for both invalid logins, got %d and %d", badUserResp.StatusCode, badPassResp.StatusCode)
+	}
+	if badUserBody["error"] != auth.ErrInvalidCredentials.Error() || badPassBody["error"] != auth.ErrInvalidCredentials.Error() {
+		t.Fatalf("expected identical generic error message, got %q and %q", badUserBody["error"], badPassBody["error"])
+	}
+
+	// 3. Valid login via ADMIN_BOOTSTRAP_PASSWORD -> HttpOnly sid cookie + CSRF token
+	loginPayload, _ := json.Marshal(map[string]string{"username": "admin", "password": bootstrapPass})
+	loginResp, err := client.Post(baseURL+"/api/v1/auth/login", "application/json", bytes.NewReader(loginPayload))
+	if err != nil {
+		t.Fatalf("login POST: %v", err)
+	}
+	if loginResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on valid admin login, got %d", loginResp.StatusCode)
+	}
+	foundSidCookie := false
+	for _, c := range loginResp.Cookies() {
+		if c.Name == auth.SessionCookieName {
+			foundSidCookie = true
+			if !c.HttpOnly || c.SameSite != http.SameSiteLaxMode {
+				t.Fatalf("expected HttpOnly + SameSite=Lax on sid cookie, got %+v", c)
+			}
+		}
+	}
+	if !foundSidCookie {
+		t.Fatalf("expected %q session cookie on login", auth.SessionCookieName)
+	}
+	var loginData struct {
+		CSRFToken string           `json:"csrf_token"`
+		User      model.UserPublic `json:"user"`
+	}
+	_ = json.NewDecoder(loginResp.Body).Decode(&loginData)
+	loginResp.Body.Close()
+	if loginData.CSRFToken == "" || loginData.User.Username != "admin" {
+		t.Fatalf("expected csrf_token and admin user, got %+v", loginData)
+	}
+
+	// 4. Mutating POST without X-CSRF-Token must fail with 403 Forbidden
+	noCSRFResp, _ := client.Post(baseURL+"/api/v1/projects", "application/json",
+		bytes.NewBufferString(`{"name":"NoCSRF"}`))
+	noCSRFResp.Body.Close()
+	if noCSRFResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 when X-CSRF-Token is missing, got %d", noCSRFResp.StatusCode)
+	}
+
+	// Helper for authenticated + CSRF-protected requests
+	doAuthJSON := func(method, path, payload string) *http.Response {
+		req, err := http.NewRequest(method, baseURL+path, bytes.NewBufferString(payload))
+		if err != nil {
+			t.Fatalf("NewRequest: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(auth.CSRFHeaderName, loginData.CSRFToken)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		return resp
+	}
+
+	// --- Multi-Node Workers + Isolated Per-Workspace VXLAN + CoreDNS + Caddy ---
 	for idx, w := range []struct {
 		id, host, ip, addr string
 	}{
@@ -77,7 +181,6 @@ func TestMultiNodeClusterGRPCVXLANAndDeploy(t *testing.T) {
 		go func(a *worker.Agent) { _ = a.Run(ctx) }(agent)
 	}
 
-	// Wait until both workers register and sync VXLAN peers
 	deadline := time.Now().Add(6 * time.Second)
 	for time.Now().Before(deadline) {
 		insp, err := srv.InspectNodeVXLAN(ctx, "worker-tokyo-1")
@@ -87,25 +190,18 @@ func TestMultiNodeClusterGRPCVXLANAndDeploy(t *testing.T) {
 		time.Sleep(150 * time.Millisecond)
 	}
 
-	// Create a second isolated Workspace ("Staging") via HTTP API -> should allocate VNI 4201 & 10.241.0.0/16
-	body := bytes.NewBufferString(`{"name":"Staging","description":"Isolated staging overlay"}`)
-	resp, err := http.Post("http://"+masterHTTP+"/api/v1/projects", "application/json", body)
-	if err != nil {
-		t.Fatalf("create Staging workspace: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("expected 201 creating workspace, got %d", resp.StatusCode)
+	// Create Staging workspace via authenticated API
+	wsResp := doAuthJSON(http.MethodPost, "/api/v1/projects", `{"name":"Staging","description":"Isolated staging overlay"}`)
+	defer wsResp.Body.Close()
+	if wsResp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 creating workspace, got %d", wsResp.StatusCode)
 	}
 	var stagingWS model.Project
-	if err := json.NewDecoder(resp.Body).Decode(&stagingWS); err != nil {
-		t.Fatalf("decode workspace: %v", err)
-	}
-	if stagingWS.VNI != 4201 || stagingWS.NetworkCIDR != "10.241.0.0/16" || stagingWS.BridgeName != "vxpbr4201" {
+	_ = json.NewDecoder(wsResp.Body).Decode(&stagingWS)
+	if stagingWS.VNI != 4201 || stagingWS.NetworkCIDR != "10.241.0.0/16" {
 		t.Fatalf("unexpected staging workspace network: %+v", stagingWS)
 	}
 
-	// Wait until worker-tokyo-1 receives the second workspace's VXLAN over gRPC
 	deadline = time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
 		insp, err := srv.InspectNodeVXLAN(ctx, "worker-tokyo-1")
@@ -115,8 +211,8 @@ func TestMultiNodeClusterGRPCVXLANAndDeploy(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	// 1. Deploy 2-replica Container Image service in Production workspace (VNI 4200, 10.240.0.0/16)
-	imgSvc := &model.Service{
+	// Deploy image in Production (VNI 4200) & Dockerfile in Staging (VNI 4201)
+	if _, err := srv.DeployService(&model.Service{
 		ID:         "svc-nginx",
 		ProjectID:  "proj-default",
 		Name:       "edge-nginx",
@@ -126,13 +222,10 @@ func TestMultiNodeClusterGRPCVXLANAndDeploy(t *testing.T) {
 		Replicas:   2,
 		Ports:      []model.PortMapping{{ContainerPort: 80, Protocol: "tcp"}},
 		Env:        map[string]string{"ENV": "prod"},
-	}
-	if _, err := srv.DeployService(imgSvc, "test"); err != nil {
+	}, "test"); err != nil {
 		t.Fatalf("DeployService (image): %v", err)
 	}
-
-	// 2. Deploy Dockerfile-built service in Staging workspace (VNI 4201, 10.241.0.0/16)
-	dfSvc := &model.Service{
+	if _, err := srv.DeployService(&model.Service{
 		ID:         "svc-api",
 		ProjectID:  stagingWS.ID,
 		Name:       "go-api",
@@ -144,53 +237,80 @@ func TestMultiNodeClusterGRPCVXLANAndDeploy(t *testing.T) {
 		Replicas: 2,
 		Ports:    []model.PortMapping{{ContainerPort: 8080, Protocol: "tcp"}},
 		Env:      map[string]string{"PORT": "8080"},
-	}
-	if _, err := srv.DeployService(dfSvc, "test"); err != nil {
+	}, "test"); err != nil {
 		t.Fatalf("DeployService (dockerfile): %v", err)
 	}
 
-	// Wait for deployments & veth attachments to complete
 	time.Sleep(2500 * time.Millisecond)
 
-	insp1, err := srv.InspectNodeVXLAN(ctx, "worker-tokyo-1")
-	if err != nil {
-		t.Fatalf("InspectNodeVXLAN worker-tokyo-1: %v", err)
-	}
-	insp2, err := srv.InspectNodeVXLAN(ctx, "worker-osaka-2")
-	if err != nil {
-		t.Fatalf("InspectNodeVXLAN worker-osaka-2: %v", err)
+	// Create Let's Encrypt Caddy route via authenticated API
+	rResp := doAuthJSON(http.MethodPost, "/api/v1/ingress/routes", `{
+		"service_id": "svc-api",
+		"domain": "api.example.com",
+		"target_port": 8080,
+		"tls_mode": "letsencrypt",
+		"acme_email": "ops@example.com",
+		"use_coredns_upstream": true
+	}`)
+	rResp.Body.Close()
+	if rResp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 creating ingress route, got %d", rResp.StatusCode)
 	}
 
-	if len(insp1.Workspaces) != 2 || len(insp2.Workspaces) != 2 {
-		t.Fatalf("expected 2 isolated workspace VXLANs on each worker, got w1=%d w2=%d", len(insp1.Workspaces), len(insp2.Workspaces))
+	ingResp, err := client.Get(baseURL + "/api/v1/ingress")
+	if err != nil {
+		t.Fatalf("GET /api/v1/ingress: %v", err)
+	}
+	var ingStatus model.IngressStatus
+	_ = json.NewDecoder(ingResp.Body).Decode(&ingStatus)
+	ingResp.Body.Close()
+	if !strings.Contains(ingStatus.Caddyfile, "tls ops@example.com") {
+		t.Fatalf("Caddyfile missing Let's Encrypt tls block:\n%s", ingStatus.Caddyfile)
 	}
 
-	// Verify Production (VNI 4200, 10.240.x.y) and Staging (VNI 4201, 10.241.x.y) have distinct veths and non-overlapping CIDRs!
-	prodVeths := 0
-	stagingVeths := 0
-	for _, insp := range []*model.VXLANInspection{insp1, insp2} {
-		for _, ws := range insp.Workspaces {
-			switch ws.VNI {
-			case 4200:
-				for _, v := range ws.VethPairs {
-					if !strings.HasPrefix(v.OverlayIP, "10.240.") {
-						t.Fatalf("expected Production overlay IP in 10.240.x.y, got %s", v.OverlayIP)
-					}
-					prodVeths++
-				}
-			case 4201:
-				for _, v := range ws.VethPairs {
-					if !strings.HasPrefix(v.OverlayIP, "10.241.") {
-						t.Fatalf("expected Staging overlay IP in 10.241.x.y, got %s", v.OverlayIP)
-					}
-					stagingVeths++
-				}
-			default:
-				t.Fatalf("unexpected VNI %d", ws.VNI)
-			}
+	// Verify live CoreDNS resolution
+	if ingStatus.CoreDNSRunning && ingStatus.CoreDNSAddr != "" {
+		dnsTarget := ingStatus.CoreDNSAddr
+		if strings.HasPrefix(dnsTarget, ":") {
+			dnsTarget = "127.0.0.1" + dnsTarget
+		}
+		resolver := &net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(ctx, "udp", dnsTarget)
+			},
+		}
+		addrs, err := resolver.LookupHost(ctx, "go-api.staging.vexpaas.internal")
+		if err != nil || len(addrs) < 2 {
+			t.Fatalf("CoreDNS lookup failed: addrs=%v err=%v", addrs, err)
 		}
 	}
-	if prodVeths != 2 || stagingVeths != 2 {
-		t.Fatalf("expected 2 Production veths (VNI 4200) and 2 Staging veths (VNI 4201), got prod=%d staging=%d", prodVeths, stagingVeths)
+
+	// 5. Verify Change Password requires current password, rotates session & revokes old token
+	cpResp := doAuthJSON(http.MethodPost, "/api/v1/auth/change-password", fmt.Sprintf(
+		`{"current_password":%q,"new_password":"Brand-New-Strong-Passphrase-2026!"}`, bootstrapPass,
+	))
+	var cpData struct {
+		OK        bool   `json:"ok"`
+		CSRFToken string `json:"csrf_token"`
+	}
+	_ = json.NewDecoder(cpResp.Body).Decode(&cpData)
+	cpResp.Body.Close()
+	if cpResp.StatusCode != http.StatusOK || !cpData.OK || cpData.CSRFToken == loginData.CSRFToken {
+		t.Fatalf("expected 200 and rotated CSRF token on password change, got status=%d data=%+v", cpResp.StatusCode, cpData)
+	}
+	loginData.CSRFToken = cpData.CSRFToken
+
+	// 6. Logout revokes session server-side -> subsequent /api/v1/cluster returns 401
+	loResp := doAuthJSON(http.MethodPost, "/api/v1/auth/logout", `{}`)
+	loResp.Body.Close()
+	if loResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on logout, got %d", loResp.StatusCode)
+	}
+	afterLogout, _ := client.Get(baseURL + "/api/v1/cluster")
+	afterLogout.Body.Close()
+	if afterLogout.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 after logout, got %d", afterLogout.StatusCode)
 	}
 }

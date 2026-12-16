@@ -25,6 +25,13 @@ func main() {
 	flag.UintVar(&vni, "vni", 4200, "VXLAN Network Identifier (VNI)")
 	flag.IntVar(&vxlanPort, "vxlan-port", 4789, "VXLAN UDP encapsulation port")
 	flag.StringVar(&cfg.JoinToken, "token", "", "Static cluster join token (auto-generated if empty)")
+	flag.StringVar(&cfg.CoreDNSAddr, "coredns-addr", ":1053", "CoreDNS / embedded DNS UDP listen address")
+	flag.StringVar(&cfg.CoreDNSBin, "coredns-bin", "", "Path to coredns binary (auto-detected from PATH if empty)")
+	flag.StringVar(&cfg.CaddyAdminURL, "caddy-admin", "http://127.0.0.1:2019", "Caddy Admin API base URL for live reverse proxy & Let's Encrypt reloads")
+	flag.StringVar(&cfg.CaddyBin, "caddy-bin", "", "Path to caddy binary (auto-detected from PATH if empty)")
+	flag.IntVar(&cfg.CaddyHTTPPort, "caddy-http-port", 80, "Caddy HTTP port")
+	flag.IntVar(&cfg.CaddyHTTPSPort, "caddy-https-port", 443, "Caddy HTTPS (Let's Encrypt) port")
+	flag.StringVar(&cfg.ACMEEmail, "acme-email", "", "Default email address for Let's Encrypt ACME certificates")
 	flag.Parse()
 
 	cfg.VNI = uint32(vni)

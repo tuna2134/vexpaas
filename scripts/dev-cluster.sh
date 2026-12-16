@@ -2,13 +2,14 @@
 set -euo pipefail
 
 # Launches a local 3-node VexPaaS cluster (1 Master + 2 Worker nodes)
-# communicating over gRPC with VXLAN overlay networking and containerd runtime.
-# Uses --simulate on workers by default so it runs cleanly without root privileges.
-# Pass REAL_MODE=1 with sudo on Linux hosts with containerd & CAP_NET_ADMIN.
+# communicating over gRPC with VXLAN overlay networking, containerd, CoreDNS, Caddy,
+# bbolt persistence, and OWASP authentication (bootstrapped via ADMIN_BOOTSTRAP_PASSWORD).
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DATA_DIR="${ROOT_DIR}/data/dev-cluster"
 TOKEN="vxp_dev_cluster_token_2026"
+export ADMIN_BOOTSTRAP_PASSWORD="${ADMIN_BOOTSTRAP_PASSWORD:-vexpaas-admin-2026-secure!}"
+
 SIM_FLAG="--simulate"
 if [[ "${REAL_MODE:-0}" == "1" ]]; then
   SIM_FLAG=""
@@ -23,7 +24,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-echo "[dev-cluster] starting vexpaas-master (HTTP :8080, gRPC :9090, VXLAN CIDR 10.240.0.0/16 VNI 4200)..."
+echo "[dev-cluster] starting vexpaas-master (HTTP :8080, gRPC :9090, CoreDNS :1053, bbolt vexpaas.db)..."
 "${ROOT_DIR}/bin/vexpaas-master" \
   --http :8080 \
   --grpc :9090 \
@@ -64,8 +65,10 @@ PID_W2=$!
 echo ""
 echo "=================================================================="
 echo "  VexPaaS 3-Node Cluster Running!"
-echo "  Dashboard UI : http://127.0.0.1:8080"
-echo "  Master gRPC  : 127.0.0.1:9090"
-echo "  Join Token   : ${TOKEN}"
+echo "  Dashboard UI  : http://127.0.0.1:8080"
+echo "  Admin Login   : admin / ${ADMIN_BOOTSTRAP_PASSWORD}"
+echo "  Master gRPC   : 127.0.0.1:9090"
+echo "  CoreDNS UDP   : 127.0.0.1:1053"
+echo "  Join Token    : ${TOKEN}"
 echo "=================================================================="
 wait

@@ -363,7 +363,9 @@ func (s *Server) StopService(svc *model.Service) error {
 	}
 	svc.Instances = nil
 	svc.Status = model.StatusStopped
-	return s.store.SaveService(svc)
+	err := s.store.SaveService(svc)
+	go s.ReconcileIngress()
+	return err
 }
 
 func (s *Server) ScaleService(svc *model.Service, desired int) (*model.Service, error) {
@@ -475,6 +477,7 @@ func (s *Server) handleCommandResult(res *clusterv1.CommandResult) {
 				Line:      fmt.Sprintf("[master] replica %s running on %s (VNI=%d overlay_ip=%s pid=%d)", res.ReplicaId, res.NodeId, res.Vni, res.OverlayIp, res.Pid),
 			})
 		}
+		go s.ReconcileIngress()
 		return
 	}
 

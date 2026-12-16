@@ -14,6 +14,8 @@ import (
 	"google.golang.org/grpc"
 
 	clusterv1 "github.com/vexpaas/vexpaas/gen/cluster/v1"
+	"github.com/vexpaas/vexpaas/internal/auth"
+	"github.com/vexpaas/vexpaas/internal/ingress"
 	"github.com/vexpaas/vexpaas/internal/model"
 	"github.com/vexpaas/vexpaas/internal/network/vxlan"
 	"github.com/vexpaas/vexpaas/internal/store"
@@ -30,11 +32,25 @@ type Config struct {
 	VNI               uint32
 	VXLANPort         int32
 	JoinToken         string
+
+	// Authentication bootstrap (reads ADMIN_BOOTSTRAP_PASSWORD env var if empty)
+	AdminBootstrapPassword string
+
+	// CoreDNS + Caddy Ingress + Let's Encrypt
+	CoreDNSAddr    string // e.g., ":1053" or ":53"
+	CoreDNSBin     string
+	CaddyAdminURL  string // e.g., "http://127.0.0.1:2019"
+	CaddyBin       string
+	CaddyHTTPPort  int // default 80
+	CaddyHTTPSPort int // default 443
+	ACMEEmail      string
 }
 
 type Server struct {
 	cfg        Config
 	store      *store.Store
+	auth       *auth.Service
+	ingress    *ingress.Manager
 	grpcServer *grpc.Server
 	httpServer *http.Server
 
@@ -65,10 +81,37 @@ func NewServer(cfg Config) (*Server, error) {
 		}
 		cfg.AdvertiseGRPCAddr = net.JoinHostPort(cfg.UnderlayIP, port)
 	}
+	if cfg.CoreDNSAddr == "" {
+		cfg.CoreDNSAddr = ":1053"
+	}
+	if cfg.CaddyAdminURL == "" {
+		cfg.CaddyAdminURL = "http://127.0.0.1:2019"
+	}
+	if cfg.CaddyHTTPPort == 0 {
+		cfg.CaddyHTTPPort = 80
+	}
+	if cfg.CaddyHTTPSPort == 0 {
+		cfg.CaddyHTTPSPort = 443
+	}
+	if cfg.AdminBootstrapPassword == "" {
+		cfg.AdminBootstrapPassword = os.Getenv("ADMIN_BOOTSTRAP_PASSWORD")
+	}
 
 	st, err := store.New(cfg.DataDir, cfg.ClusterCIDR, cfg.VNI, cfg.VXLANPort, cfg.JoinToken)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.ACMEEmail != "" {
+		_, _ = st.UpdateIngressConfig(nil, &cfg.ACMEEmail, nil, nil)
+	}
+	if cfg.CaddyAdminURL != "" {
+		_, _ = st.UpdateIngressConfig(nil, nil, nil, &cfg.CaddyAdminURL)
+	}
+
+	authSvc := auth.NewService(st)
+	if _, err := authSvc.BootstrapAdmin(cfg.AdminBootstrapPassword); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("bootstrap admin user: %w", err)
 	}
 
 	hostname, _ := os.Hostname()
@@ -94,12 +137,51 @@ func NewServer(cfg Config) (*Server, error) {
 		},
 	})
 
+	ing := ingress.NewManager(ingress.Config{
+		DataDir:        cfg.DataDir,
+		CoreDNSAddr:    cfg.CoreDNSAddr,
+		CoreDNSBin:     cfg.CoreDNSBin,
+		CaddyAdminURL:  cfg.CaddyAdminURL,
+		CaddyBin:       cfg.CaddyBin,
+		CaddyHTTPPort:  cfg.CaddyHTTPPort,
+		CaddyHTTPSPort: cfg.CaddyHTTPSPort,
+	})
+
 	return &Server{
 		cfg:               cfg,
 		store:             st,
+		auth:              authSvc,
+		ingress:           ing,
 		workerStreams:     make(map[string]chan *clusterv1.NodeCommand),
 		pendingExtraNodes: make(map[string][]*model.Node),
 	}, nil
+}
+
+// ReconcileIngress updates CoreDNS hosts/records and reloads Caddy reverse proxy + Let's Encrypt policies.
+func (s *Server) ReconcileIngress() {
+	if s.ingress == nil {
+		return
+	}
+	cfg := s.store.GetClusterConfig()
+	if err := s.ingress.Reconcile(
+		s.cfg.UnderlayIP,
+		cfg,
+		s.store.ListProjects(),
+		s.store.ListServices(),
+		s.store.ListIngressRoutes(),
+	); err != nil {
+		log.Printf("[master] ingress reconcile error: %v", err)
+	}
+}
+
+// IngressStatus returns live CoreDNS & Caddy status, DNS records, and rendered configs.
+func (s *Server) IngressStatus() *model.IngressStatus {
+	return s.ingress.Status(
+		s.store.GetClusterConfig(),
+		s.store.ListProjects(),
+		s.store.ListServices(),
+		s.store.ListIngressRoutes(),
+	)
 }
 
 func (s *Server) registerWorkerStream(nodeID string) chan *clusterv1.NodeCommand {
@@ -137,6 +219,15 @@ func (s *Server) sendCommand(nodeID string, cmd *clusterv1.NodeCommand) error {
 }
 
 func (s *Server) Run(ctx context.Context) error {
+	defer s.store.Close()
+
+	// 0. Start session reaper and CoreDNS + Caddy Ingress Manager
+	s.auth.StartReaper(ctx)
+	if err := s.ingress.Start(ctx); err != nil {
+		log.Printf("[master] ingress start warning: %v", err)
+	}
+	s.ReconcileIngress()
+
 	// 1. Start ControlPlane gRPC Server
 	grpcLis, err := net.Listen("tcp", s.cfg.GRPCAddr)
 	if err != nil {
@@ -145,7 +236,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.grpcServer = grpc.NewServer()
 	clusterv1.RegisterControlPlaneServiceServer(s.grpcServer, &controlPlaneServer{master: s})
 
-	// 2. Start HTTP Server (REST API + SSE + Overlay Proxy + Embedded Next.js UI)
+	// 2. Start HTTP Server (REST API + SSE + Domain Host Proxy + Embedded Next.js UI)
 	s.httpServer = &http.Server{
 		Addr:              s.cfg.HTTPAddr,
 		Handler:           s.buildHTTPHandler(),

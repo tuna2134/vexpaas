@@ -83,6 +83,9 @@ export function CreateServiceModal({
   const [dockerfileMode, setDockerfileMode] = useState<"inline" | "git">("inline");
   const [name, setName] = useState("");
   const [projectId, setProjectId] = useState("proj-default");
+  const [domain, setDomain] = useState("");
+  const [tlsMode, setTlsMode] = useState<"none" | "letsencrypt" | "letsencrypt_staging" | "internal">("none");
+  const [acmeEmail, setAcmeEmail] = useState("");
   const [image, setImage] = useState("nginx:alpine");
   const [gitUrl, setGitUrl] = useState("");
   const [gitBranch, setGitBranch] = useState("main");
@@ -122,6 +125,9 @@ export function CreateServiceModal({
       await api.createService({
         project_id: projectId,
         name: name.trim(),
+        domain: domain.trim() || undefined,
+        tls_mode: domain.trim() ? tlsMode : undefined,
+        acme_email: acmeEmail.trim() || undefined,
         source_type: sourceType,
         image: sourceType === "image" ? image.trim() : undefined,
         build_config:
@@ -146,6 +152,8 @@ export function CreateServiceModal({
       });
 
       setName("");
+      setDomain("");
+      setTlsMode("none");
       onCreated();
       onClose();
     } catch (e) {
@@ -288,6 +296,60 @@ export function CreateServiceModal({
                 </NativeSelect.Field>
                 <NativeSelect.Indicator />
               </NativeSelect.Root>
+            </Box>
+          </Grid>
+
+          {/* Optional Custom Domain & Caddy Let's Encrypt TLS */}
+          <Grid templateColumns={{ base: "1fr", md: "1.4fr 1fr 1fr" }} gap={3}>
+            <Box>
+              <Text fontSize="xs" fontWeight="600" color="#CBD5E1" mb={1}>
+                Custom Domain (Caddy Reverse Proxy)
+              </Text>
+              <Input
+                size="sm"
+                bg="#0B0E14"
+                borderColor="#263248"
+                color="#F8FAFC"
+                fontFamily="var(--font-mono)"
+                placeholder="optional: app.example.com"
+                value={domain}
+                onChange={(e) => setDomain(e.target.value)}
+              />
+            </Box>
+            <Box>
+              <Text fontSize="xs" fontWeight="600" color="#CBD5E1" mb={1}>
+                TLS / Let&apos;s Encrypt
+              </Text>
+              <NativeSelect.Root size="sm">
+                <NativeSelect.Field
+                  bg="#0B0E14"
+                  color="#F8FAFC"
+                  borderColor="#263248"
+                  value={tlsMode}
+                  onChange={(e) => setTlsMode(e.target.value as "none" | "letsencrypt" | "letsencrypt_staging" | "internal")}
+                >
+                  <option value="none" style={{ background: "#0B0E14" }}>HTTP Only</option>
+                  <option value="letsencrypt" style={{ background: "#0B0E14" }}>Let&apos;s Encrypt (HTTPS)</option>
+                  <option value="letsencrypt_staging" style={{ background: "#0B0E14" }}>Let&apos;s Encrypt Staging</option>
+                  <option value="internal" style={{ background: "#0B0E14" }}>Caddy Internal CA</option>
+                </NativeSelect.Field>
+                <NativeSelect.Indicator />
+              </NativeSelect.Root>
+            </Box>
+            <Box>
+              <Text fontSize="xs" fontWeight="600" color="#CBD5E1" mb={1}>
+                ACME Email
+              </Text>
+              <Input
+                size="sm"
+                bg="#0B0E14"
+                borderColor="#263248"
+                color="#F8FAFC"
+                placeholder="ops@example.com"
+                disabled={tlsMode !== "letsencrypt" && tlsMode !== "letsencrypt_staging"}
+                value={acmeEmail}
+                onChange={(e) => setAcmeEmail(e.target.value)}
+              />
             </Box>
           </Grid>
 

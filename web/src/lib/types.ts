@@ -4,6 +4,13 @@ export interface ClusterConfig {
   vni: number;
   vxlan_port: number;
   join_token: string;
+  base_domain?: string;
+  acme_email?: string;
+  acme_staging?: boolean;
+  caddy_admin_url?: string;
+  caddy_http_port?: number;
+  caddy_https_port?: number;
+  coredns_addr?: string;
   created_at: string;
 }
 
@@ -15,6 +22,7 @@ export interface ClusterSummary {
   total_workers: number;
   online_workers: number;
   total_workspaces: number;
+  total_routes?: number;
   total_services: number;
   running_services: number;
   running_replicas: number;
@@ -201,4 +209,85 @@ export interface VXLANInspection {
   routes: VXLANRouteEntry[];
   veth_pairs: VXLANVethEntry[];
   workspaces?: WorkspaceVXLANState[];
+}
+
+export type TLSMode = "none" | "letsencrypt" | "letsencrypt_staging" | "internal";
+
+export interface IngressRoute {
+  id: string;
+  service_id: string;
+  service_name: string;
+  workspace_id: string;
+  workspace_name: string;
+  domain: string;
+  path_prefix?: string;
+  target_port: number;
+  tls_mode: TLSMode;
+  acme_email?: string;
+  force_https: boolean;
+  use_coredns_upstream: boolean;
+  enabled: boolean;
+  cert_status: string;
+  coredns_name?: string;
+  upstreams?: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DNSRecord {
+  hostname: string;
+  type: string;
+  addresses: string[];
+  workspace_id?: string;
+  vni?: number;
+  service_name?: string;
+}
+
+export interface IngressStatus {
+  coredns_driver: string;
+  coredns_running: boolean;
+  coredns_addr: string;
+  corefile: string;
+  coredns_hosts: string;
+  dns_records: DNSRecord[];
+  caddy_driver: string;
+  caddy_running: boolean;
+  caddy_admin_url: string;
+  caddy_http_port: number;
+  caddy_https_port: number;
+  caddyfile: string;
+  caddy_json: string;
+  acme_email: string;
+  acme_staging: boolean;
+  base_domain: string;
+  last_synced_at: string;
+  last_error?: string;
+  routes: IngressRoute[];
+}
+
+export interface UserPublic {
+  id: string;
+  username: string;
+  email?: string;
+  role: "admin" | "member" | string;
+  disabled: boolean;
+  last_login_at?: string;
+  created_at: string;
+}
+
+export interface SessionPublic {
+  id: string;
+  ip_address: string;
+  user_agent: string;
+  current: boolean;
+  created_at: string;
+  last_activity_at: string;
+  expires_at: string;
+}
+
+export interface AuthState {
+  authenticated: boolean;
+  user?: UserPublic;
+  csrf_token?: string;
+  session?: SessionPublic;
 }

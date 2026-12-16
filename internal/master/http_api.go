@@ -56,13 +56,25 @@ func (s *Server) buildHTTPHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/deployments/{id}/logs", s.handleGetDeploymentLogs)
 	mux.HandleFunc("GET /api/v1/deployments/{id}/logs/stream", s.handleStreamDeploymentLogs)
 
+	// Auth & Users (OWASP Authentication + Session Management)
+	s.registerAuthRoutes(mux)
+
+	// CoreDNS + Caddy Reverse Proxy & Let's Encrypt Ingress
+	mux.HandleFunc("GET /api/v1/ingress", s.handleGetIngress)
+	mux.HandleFunc("PUT /api/v1/ingress/config", s.handleUpdateIngressConfig)
+	mux.HandleFunc("GET /api/v1/ingress/routes", s.handleListIngressRoutes)
+	mux.HandleFunc("POST /api/v1/ingress/routes", s.handleCreateIngressRoute)
+	mux.HandleFunc("PUT /api/v1/ingress/routes/{id}", s.handleUpdateIngressRoute)
+	mux.HandleFunc("DELETE /api/v1/ingress/routes/{id}", s.handleDeleteIngressRoute)
+	mux.HandleFunc("POST /api/v1/ingress/reload", s.handleReloadIngress)
+
 	// Built-in overlay reverse proxy: /proxy/<serviceName>/...
 	mux.HandleFunc("/proxy/", s.handleOverlayProxy)
 
 	// Serve Next.js static export UI
 	mux.Handle("/", s.buildStaticUIHandler())
 
-	return corsMiddleware(mux)
+	return s.hostReverseProxyMiddleware(s.authMiddleware(mux))
 }
 
 func (s *Server) buildStaticUIHandler() http.Handler {
@@ -149,6 +161,7 @@ func (s *Server) handleGetCluster(w http.ResponseWriter, r *http.Request) {
 		"total_workers":     totalWorkers,
 		"online_workers":    onlineWorkers,
 		"total_workspaces":  len(s.store.ListProjects()),
+		"total_routes":      len(s.store.ListIngressRoutes()),
 		"total_services":    len(services),
 		"running_services":  runningServices,
 		"running_replicas":  runningReplicas,
@@ -234,8 +247,8 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// Immediately provision the new workspace's isolated VXLAN VNI & bridge on all worker nodes!
 	go s.BroadcastVXLANPeers()
+	go s.ReconcileIngress()
 	writeJSON(w, http.StatusCreated, p)
 }
 
@@ -246,6 +259,7 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go s.BroadcastVXLANPeers()
+	go s.ReconcileIngress()
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
@@ -256,20 +270,22 @@ func (s *Server) handleListServices(w http.ResponseWriter, r *http.Request) {
 }
 
 type createServiceRequest struct {
-	ProjectID     string               `json:"project_id"`
-	Name          string               `json:"name"`
-	Domain        string               `json:"domain"`
-	SourceType    model.SourceType     `json:"source_type"`
-	Image         string               `json:"image"`
-	BuildConfig   *model.BuildConfig   `json:"build_config"`
-	Replicas      int                  `json:"replicas"`
-	TargetNodeID  string               `json:"target_node_id"`
-	Ports         []model.PortMapping  `json:"ports"`
-	Env           map[string]string    `json:"env"`
-	Command       []string             `json:"command"`
-	MemoryLimitMB int64                `json:"memory_limit_mb"`
-	CPULimit      float64              `json:"cpu_limit"`
-	AutoDeploy    *bool                `json:"auto_deploy"`
+	ProjectID     string              `json:"project_id"`
+	Name          string              `json:"name"`
+	Domain        string              `json:"domain"`
+	TLSMode       model.TLSMode       `json:"tls_mode"`
+	ACMEEmail     string              `json:"acme_email"`
+	SourceType    model.SourceType    `json:"source_type"`
+	Image         string              `json:"image"`
+	BuildConfig   *model.BuildConfig  `json:"build_config"`
+	Replicas      int                 `json:"replicas"`
+	TargetNodeID  string              `json:"target_node_id"`
+	Ports         []model.PortMapping `json:"ports"`
+	Env           map[string]string   `json:"env"`
+	Command       []string            `json:"command"`
+	MemoryLimitMB int64               `json:"memory_limit_mb"`
+	CPULimit      float64             `json:"cpu_limit"`
+	AutoDeploy    *bool               `json:"auto_deploy"`
 }
 
 func (s *Server) handleCreateService(w http.ResponseWriter, r *http.Request) {
@@ -313,9 +329,14 @@ func (s *Server) handleCreateService(w http.ResponseWriter, r *http.Request) {
 	if req.CPULimit == 0 {
 		req.CPULimit = 0.5
 	}
-	domain := req.Domain
+	baseDomain := s.store.GetClusterConfig().BaseDomain
+	if baseDomain == "" {
+		baseDomain = "vexpaas.local"
+	}
+	customDomain := strings.TrimSpace(strings.ToLower(req.Domain))
+	domain := customDomain
 	if domain == "" {
-		domain = name + ".vexpaas.local"
+		domain = name + "." + baseDomain
 	}
 
 	now := time.Now().UTC()
@@ -343,6 +364,26 @@ func (s *Server) handleCreateService(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.SaveService(svc); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+
+	// Auto-create Caddy + CoreDNS IngressRoute when a custom domain or TLS mode is requested
+	if customDomain != "" || (req.TLSMode != "" && req.TLSMode != model.TLSNone) {
+		tlsMode := req.TLSMode
+		if tlsMode == "" {
+			tlsMode = model.TLSNone
+		}
+		_, _ = s.store.SaveIngressRoute(&model.IngressRoute{
+			ID:                 "rt-" + uuid.NewString()[:8],
+			ServiceID:          svc.ID,
+			Domain:             domain,
+			TargetPort:         svc.Ports[0].ContainerPort,
+			TLSMode:            tlsMode,
+			ACMEEmail:          strings.TrimSpace(req.ACMEEmail),
+			ForceHTTPS:         tlsMode != model.TLSNone,
+			UseCoreDNSUpstream: true,
+			Enabled:            true,
+		})
+		go s.ReconcileIngress()
 	}
 
 	var dep *model.Deployment
@@ -386,15 +427,15 @@ func (s *Server) handleUpdateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Image         *string              `json:"image"`
-		Domain        *string              `json:"domain"`
-		Env           map[string]string    `json:"env"`
-		Ports         []model.PortMapping  `json:"ports"`
-		BuildConfig   *model.BuildConfig   `json:"build_config"`
-		MemoryLimitMB *int64               `json:"memory_limit_mb"`
-		CPULimit      *float64             `json:"cpu_limit"`
-		TargetNodeID  *string              `json:"target_node_id"`
-		Redeploy      bool                 `json:"redeploy"`
+		Image         *string             `json:"image"`
+		Domain        *string             `json:"domain"`
+		Env           map[string]string   `json:"env"`
+		Ports         []model.PortMapping `json:"ports"`
+		BuildConfig   *model.BuildConfig  `json:"build_config"`
+		MemoryLimitMB *int64              `json:"memory_limit_mb"`
+		CPULimit      *float64            `json:"cpu_limit"`
+		TargetNodeID  *string             `json:"target_node_id"`
+		Redeploy      bool                `json:"redeploy"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json")
@@ -431,6 +472,7 @@ func (s *Server) handleUpdateService(w http.ResponseWriter, r *http.Request) {
 	if body.Redeploy {
 		_, _ = s.DeployService(svc, "config_update")
 	}
+	go s.ReconcileIngress()
 	latest, _ := s.store.GetService(id)
 	writeJSON(w, http.StatusOK, latest)
 }
@@ -443,10 +485,12 @@ func (s *Server) handleDeleteService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.StopService(svc)
+	s.store.DeleteIngressRoutesByService(id)
 	if err := s.store.DeleteService(id); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	go s.ReconcileIngress()
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
@@ -572,9 +616,204 @@ func (s *Server) streamLogsSSE(w http.ResponseWriter, r *http.Request, targetID 
 	}
 }
 
-// --- Built-in VXLAN Overlay Reverse Proxy ---
+// --- CoreDNS + Caddy Reverse Proxy & Let's Encrypt Handlers ---
+
+func (s *Server) handleGetIngress(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.IngressStatus())
+}
+
+func (s *Server) handleUpdateIngressConfig(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		BaseDomain    *string `json:"base_domain"`
+		ACMEEmail     *string `json:"acme_email"`
+		ACMEStaging   *bool   `json:"acme_staging"`
+		CaddyAdminURL *string `json:"caddy_admin_url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	_, err := s.store.UpdateIngressConfig(body.BaseDomain, body.ACMEEmail, body.ACMEStaging, body.CaddyAdminURL)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.ReconcileIngress()
+	writeJSON(w, http.StatusOK, s.IngressStatus())
+}
+
+func (s *Server) handleListIngressRoutes(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.IngressStatus().Routes)
+}
+
+func (s *Server) handleCreateIngressRoute(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ServiceID          string        `json:"service_id"`
+		Domain             string        `json:"domain"`
+		PathPrefix         string        `json:"path_prefix"`
+		TargetPort         int32         `json:"target_port"`
+		TLSMode            model.TLSMode `json:"tls_mode"`
+		ACMEEmail          string        `json:"acme_email"`
+		ForceHTTPS         *bool         `json:"force_https"`
+		UseCoreDNSUpstream *bool         `json:"use_coredns_upstream"`
+		Enabled            *bool         `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		return
+	}
+	domain := strings.ToLower(strings.TrimSpace(body.Domain))
+	domain = strings.TrimPrefix(strings.TrimPrefix(domain, "https://"), "http://")
+	domain = strings.TrimRight(domain, "/")
+	if domain == "" {
+		writeErr(w, http.StatusBadRequest, "domain is required (e.g. app.example.com)")
+		return
+	}
+	if _, ok := s.store.GetService(body.ServiceID); !ok {
+		writeErr(w, http.StatusNotFound, "target service not found")
+		return
+	}
+	tlsMode := body.TLSMode
+	if tlsMode == "" {
+		tlsMode = model.TLSNone
+	}
+	if (tlsMode == model.TLSLetsEncrypt || tlsMode == model.TLSLetsEncryptStaging) &&
+		strings.TrimSpace(body.ACMEEmail) == "" &&
+		strings.TrimSpace(s.store.GetClusterConfig().ACMEEmail) == "" {
+		writeErr(w, http.StatusBadRequest, "acme_email is required when enabling Let's Encrypt TLS")
+		return
+	}
+
+	forceHTTPS := tlsMode != model.TLSNone
+	if body.ForceHTTPS != nil {
+		forceHTTPS = *body.ForceHTTPS
+	}
+	useCoreDNS := true
+	if body.UseCoreDNSUpstream != nil {
+		useCoreDNS = *body.UseCoreDNSUpstream
+	}
+	enabled := true
+	if body.Enabled != nil {
+		enabled = *body.Enabled
+	}
+
+	route, err := s.store.SaveIngressRoute(&model.IngressRoute{
+		ID:                 "rt-" + uuid.NewString()[:8],
+		ServiceID:          body.ServiceID,
+		Domain:             domain,
+		PathPrefix:         strings.TrimSpace(body.PathPrefix),
+		TargetPort:         body.TargetPort,
+		TLSMode:            tlsMode,
+		ACMEEmail:          strings.TrimSpace(body.ACMEEmail),
+		ForceHTTPS:         forceHTTPS,
+		UseCoreDNSUpstream: useCoreDNS,
+		Enabled:            enabled,
+	})
+	if err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	s.ReconcileIngress()
+	writeJSON(w, http.StatusCreated, route)
+}
+
+func (s *Server) handleUpdateIngressRoute(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	route, ok := s.store.GetIngressRoute(id)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "ingress route not found")
+		return
+	}
+	var body struct {
+		Domain             *string        `json:"domain"`
+		PathPrefix         *string        `json:"path_prefix"`
+		TargetPort         *int32         `json:"target_port"`
+		TLSMode            *model.TLSMode `json:"tls_mode"`
+		ACMEEmail          *string        `json:"acme_email"`
+		ForceHTTPS         *bool          `json:"force_https"`
+		UseCoreDNSUpstream *bool          `json:"use_coredns_upstream"`
+		Enabled            *bool          `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	if body.Domain != nil && strings.TrimSpace(*body.Domain) != "" {
+		route.Domain = strings.ToLower(strings.TrimSpace(*body.Domain))
+	}
+	if body.PathPrefix != nil {
+		route.PathPrefix = strings.TrimSpace(*body.PathPrefix)
+	}
+	if body.TargetPort != nil && *body.TargetPort > 0 {
+		route.TargetPort = *body.TargetPort
+	}
+	if body.TLSMode != nil {
+		route.TLSMode = *body.TLSMode
+	}
+	if body.ACMEEmail != nil {
+		route.ACMEEmail = strings.TrimSpace(*body.ACMEEmail)
+	}
+	if body.ForceHTTPS != nil {
+		route.ForceHTTPS = *body.ForceHTTPS
+	}
+	if body.UseCoreDNSUpstream != nil {
+		route.UseCoreDNSUpstream = *body.UseCoreDNSUpstream
+	}
+	if body.Enabled != nil {
+		route.Enabled = *body.Enabled
+	}
+
+	updated, err := s.store.SaveIngressRoute(route)
+	if err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	s.ReconcileIngress()
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleDeleteIngressRoute(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.store.DeleteIngressRoute(id); err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	s.ReconcileIngress()
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+func (s *Server) handleReloadIngress(w http.ResponseWriter, r *http.Request) {
+	s.ReconcileIngress()
+	writeJSON(w, http.StatusOK, s.IngressStatus())
+}
+
+// --- Built-in Domain & VXLAN Overlay Reverse Proxy ---
 
 var proxyRR uint64
+
+func (s *Server) hostReverseProxyMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		host := strings.ToLower(r.Host)
+		if h, _, err := strings.Cut(host, ":"); err {
+			host = h
+		}
+		if host != "" && host != "localhost" && host != "127.0.0.1" {
+			if route, ok := s.store.GetIngressRouteByDomain(host); ok {
+				if route.PathPrefix == "" || strings.HasPrefix(r.URL.Path, route.PathPrefix) {
+					if svc, ok := s.store.GetService(route.ServiceID); ok {
+						s.proxyToService(w, r, svc, route.TargetPort, route.Domain)
+						return
+					}
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 func (s *Server) handleOverlayProxy(w http.ResponseWriter, r *http.Request) {
 	trimmed := strings.TrimPrefix(r.URL.Path, "/proxy/")
@@ -590,6 +829,19 @@ func (s *Server) handleOverlayProxy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, fmt.Sprintf("service %q not found", svcName))
 		return
 	}
+	if len(parts) == 2 {
+		r.URL.Path = "/" + parts[1]
+	} else {
+		r.URL.Path = "/"
+	}
+	port := int32(80)
+	if len(svc.Ports) > 0 {
+		port = svc.Ports[0].ContainerPort
+	}
+	s.proxyToService(w, r, svc, port, "")
+}
+
+func (s *Server) proxyToService(w http.ResponseWriter, r *http.Request, svc *model.Service, port int32, matchedDomain string) {
 	var healthy []*model.Replica
 	for _, inst := range svc.Instances {
 		if inst.Status == "running" && inst.OverlayIP != "" {
@@ -597,34 +849,30 @@ func (s *Server) handleOverlayProxy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(healthy) == 0 {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Sprintf("service %q has no running replicas", svcName))
+		writeErr(w, http.StatusServiceUnavailable, fmt.Sprintf("service %q has no running replicas", svc.Name))
 		return
 	}
 
 	idx := atomic.AddUint64(&proxyRR, 1) % uint64(len(healthy))
 	target := healthy[idx]
-	port := int32(80)
-	if len(svc.Ports) > 0 {
-		port = svc.Ports[0].ContainerPort
+	if port == 0 {
+		port = 80
 	}
 	targetURL, _ := url.Parse(fmt.Sprintf("http://%s:%d", target.OverlayIP, port))
 	proxy := httputil.NewSingleHostReverseProxy(targetURL)
 	proxy.ErrorHandler = func(rw http.ResponseWriter, req *http.Request, err error) {
 		writeJSON(rw, http.StatusBadGateway, map[string]any{
-			"error":      "overlay upstream unreachable (expected in simulated VXLAN mode)",
-			"service":    svc.Name,
-			"replica":    target.ID,
-			"node":       target.NodeID,
-			"overlay_ip": target.OverlayIP,
-			"port":       port,
-			"detail":     err.Error(),
+			"error":          "overlay upstream unreachable (expected in simulated VXLAN mode)",
+			"matched_domain": matchedDomain,
+			"service":        svc.Name,
+			"workspace_id":   svc.ProjectID,
+			"vni":            svc.WorkspaceVNI,
+			"replica":        target.ID,
+			"node":           target.NodeID,
+			"overlay_ip":     target.OverlayIP,
+			"port":           port,
+			"detail":         err.Error(),
 		})
-	}
-
-	if len(parts) == 2 {
-		r.URL.Path = "/" + parts[1]
-	} else {
-		r.URL.Path = "/"
 	}
 	proxy.ServeHTTP(w, r)
 }
@@ -641,15 +889,3 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
-func corsMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}

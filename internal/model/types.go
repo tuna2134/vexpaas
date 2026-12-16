@@ -29,12 +29,19 @@ const (
 )
 
 type ClusterConfig struct {
-	ClusterName string    `json:"cluster_name"`
-	ClusterCIDR string    `json:"cluster_cidr"`
-	VNI         uint32    `json:"vni"`
-	VXLANPort   int32     `json:"vxlan_port"`
-	JoinToken   string    `json:"join_token"`
-	CreatedAt   time.Time `json:"created_at"`
+	ClusterName    string    `json:"cluster_name"`
+	ClusterCIDR    string    `json:"cluster_cidr"`
+	VNI            uint32    `json:"vni"`
+	VXLANPort      int32     `json:"vxlan_port"`
+	JoinToken      string    `json:"join_token"`
+	BaseDomain     string    `json:"base_domain"`
+	ACMEEmail      string    `json:"acme_email"`
+	ACMEStaging    bool      `json:"acme_staging"`
+	CaddyAdminURL  string    `json:"caddy_admin_url"`
+	CaddyHTTPPort  int       `json:"caddy_http_port"`
+	CaddyHTTPSPort int       `json:"caddy_https_port"`
+	CoreDNSAddr    string    `json:"coredns_addr"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 type NodeResources struct {
@@ -219,3 +226,135 @@ type VXLANInspection struct {
 	VethPairs      []VXLANVethEntry      `json:"veth_pairs"`
 	Workspaces     []WorkspaceVXLANState `json:"workspaces"`
 }
+
+type TLSMode string
+
+const (
+	TLSNone               TLSMode = "none"
+	TLSLetsEncrypt        TLSMode = "letsencrypt"
+	TLSLetsEncryptStaging TLSMode = "letsencrypt_staging"
+	TLSInternal           TLSMode = "internal"
+)
+
+// IngressRoute binds a domain name (with optional Let's Encrypt TLS) to a service via Caddy + CoreDNS.
+type IngressRoute struct {
+	ID                 string    `json:"id"`
+	ServiceID          string    `json:"service_id"`
+	ServiceName        string    `json:"service_name"`
+	WorkspaceID        string    `json:"workspace_id"`
+	WorkspaceName      string    `json:"workspace_name"`
+	Domain             string    `json:"domain"`
+	PathPrefix         string    `json:"path_prefix,omitempty"`
+	TargetPort         int32     `json:"target_port"`
+	TLSMode            TLSMode   `json:"tls_mode"` // "none", "letsencrypt", "letsencrypt_staging", "internal"
+	ACMEEmail          string    `json:"acme_email,omitempty"`
+	ForceHTTPS         bool      `json:"force_https"`
+	UseCoreDNSUpstream bool      `json:"use_coredns_upstream"`
+	Enabled            bool      `json:"enabled"`
+	CertStatus         string    `json:"cert_status"` // "disabled", "acme_managed", "acme_staging", "internal_ca", "error"
+	CoreDNSName        string    `json:"coredns_name,omitempty"`
+	Upstreams          []string  `json:"upstreams,omitempty"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
+}
+
+type DNSRecord struct {
+	Hostname    string   `json:"hostname"`
+	Type        string   `json:"type"` // "A"
+	Addresses   []string `json:"addresses"`
+	WorkspaceID string   `json:"workspace_id,omitempty"`
+	VNI         uint32   `json:"vni,omitempty"`
+	ServiceName string   `json:"service_name,omitempty"`
+}
+
+type IngressStatus struct {
+	CoreDNSDriver   string          `json:"coredns_driver"` // "coredns", "embedded-dns"
+	CoreDNSRunning  bool            `json:"coredns_running"`
+	CoreDNSAddr     string          `json:"coredns_addr"`
+	Corefile        string          `json:"corefile"`
+	CoreDNSHosts    string          `json:"coredns_hosts"`
+	DNSRecords      []DNSRecord     `json:"dns_records"`
+	CaddyDriver     string          `json:"caddy_driver"` // "caddy-admin-api", "caddy-managed", "config-and-builtin-proxy"
+	CaddyRunning    bool            `json:"caddy_running"`
+	CaddyAdminURL   string          `json:"caddy_admin_url"`
+	CaddyHTTPPort   int             `json:"caddy_http_port"`
+	CaddyHTTPSPort  int             `json:"caddy_https_port"`
+	Caddyfile       string          `json:"caddyfile"`
+	CaddyJSON       string          `json:"caddy_json"`
+	ACMEEmail       string          `json:"acme_email"`
+	ACMEStaging     bool            `json:"acme_staging"`
+	BaseDomain      string          `json:"base_domain"`
+	LastSyncedAt    time.Time       `json:"last_synced_at"`
+	LastError       string          `json:"last_error,omitempty"`
+	Routes          []*IngressRoute `json:"routes"`
+}
+
+// User represents a persisted user account stored in bbolt.
+type User struct {
+	ID                 string     `json:"id"`
+	Username           string     `json:"username"`
+	Email              string     `json:"email,omitempty"`
+	Role               string     `json:"role"` // "admin" or "member"
+	PasswordHash       string     `json:"password_hash"`
+	Disabled           bool       `json:"disabled"`
+	BootstrapManaged   bool       `json:"bootstrap_managed"`
+	FailedLoginCount   int        `json:"failed_login_count"`
+	FirstFailedAt      *time.Time `json:"first_failed_at,omitempty"`
+	LockedUntil        *time.Time `json:"locked_until,omitempty"`
+	LockoutEscalations int        `json:"lockout_escalations"`
+	LastLoginAt        *time.Time `json:"last_login_at,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+}
+
+// UserPublic is the safe API projection of User (never exposes PasswordHash).
+type UserPublic struct {
+	ID          string     `json:"id"`
+	Username    string     `json:"username"`
+	Email       string     `json:"email,omitempty"`
+	Role        string     `json:"role"`
+	Disabled    bool       `json:"disabled"`
+	LastLoginAt *time.Time `json:"last_login_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+func (u *User) Public() UserPublic {
+	return UserPublic{
+		ID:          u.ID,
+		Username:    u.Username,
+		Email:       u.Email,
+		Role:        u.Role,
+		Disabled:    u.Disabled,
+		LastLoginAt: u.LastLoginAt,
+		CreatedAt:   u.CreatedAt,
+	}
+}
+
+// Session represents a server-side session stored in bbolt keyed by SHA-256(rawSessionID).
+type Session struct {
+	ID             string    `json:"id"`           // public session reference ID (UUID) for listing/revoking
+	TokenHash      string    `json:"token_hash"`   // hex(SHA-256(raw_cookie_token))
+	UserID         string    `json:"user_id"`
+	Username       string    `json:"username"`
+	Role           string    `json:"role"`
+	CSRFToken      string    `json:"csrf_token"`
+	IPAddress      string    `json:"ip_address"`
+	UserAgent      string    `json:"user_agent"`
+	CreatedAt      time.Time `json:"created_at"`
+	LastActivityAt time.Time `json:"last_activity_at"`
+	LastRotatedAt  time.Time `json:"last_rotated_at"`
+	ExpiresAt      time.Time `json:"expires_at"` // absolute timeout
+}
+
+// SessionPublic is the safe API projection of an active session for session management UI.
+type SessionPublic struct {
+	ID             string    `json:"id"`
+	IPAddress      string    `json:"ip_address"`
+	UserAgent      string    `json:"user_agent"`
+	Current        bool      `json:"current"`
+	CreatedAt      time.Time `json:"created_at"`
+	LastActivityAt time.Time `json:"last_activity_at"`
+	ExpiresAt      time.Time `json:"expires_at"`
+}
+
+

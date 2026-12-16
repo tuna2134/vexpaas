@@ -2,12 +2,23 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Box, Flex, HStack, Spinner, Text } from "@chakra-ui/react";
-import { api } from "@/lib/api";
-import type { ClusterNode, ClusterSummary, Deployment, Project, Service } from "@/lib/types";
+import { api, setUnauthorizedHandler } from "@/lib/api";
+import type {
+  AuthState,
+  ClusterNode,
+  ClusterSummary,
+  Deployment,
+  IngressStatus,
+  Project,
+  Service,
+  UserPublic,
+} from "@/lib/types";
+import { LoginView } from "@/components/LoginView";
 import { Sidebar, type NavView } from "@/components/Sidebar";
 import { TopologyView } from "@/components/TopologyView";
 import { WorkspacesView } from "@/components/WorkspacesView";
 import { ServicesView } from "@/components/ServicesView";
+import { IngressView } from "@/components/IngressView";
 import { NodesView } from "@/components/NodesView";
 import { SettingsView } from "@/components/SettingsView";
 import { CreateServiceModal } from "@/components/CreateServiceModal";
@@ -15,6 +26,9 @@ import { ServiceDetailModal } from "@/components/ServiceDetailModal";
 import { VxlanInspectorModal } from "@/components/VxlanInspectorModal";
 
 export default function HomePage() {
+  const [authChecking, setAuthChecking] = useState(true);
+  const [user, setUser] = useState<UserPublic | null>(null);
+
   const [view, setView] = useState<NavView>("overview");
   const [workspaceFilter, setWorkspaceFilter] = useState<string>("all");
   const [cluster, setCluster] = useState<ClusterSummary | null>(null);
@@ -22,6 +36,7 @@ export default function HomePage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [deployments, setDeployments] = useState<Deployment[]>([]);
+  const [ingress, setIngress] = useState<IngressStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
 
@@ -29,33 +44,94 @@ export default function HomePage() {
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
   const [inspectNodeId, setInspectNodeId] = useState<string | null>(null);
 
+  const clearAuth = useCallback(() => {
+    setUser(null);
+    setCluster(null);
+    setNodes([]);
+    setProjects([]);
+    setServices([]);
+    setDeployments([]);
+    setIngress(null);
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(clearAuth);
+    return () => setUnauthorizedHandler(null);
+  }, [clearAuth]);
+
+  // Check active HttpOnly session on boot
+  useEffect(() => {
+    api
+      .authMe()
+      .then((res) => {
+        if (res.authenticated && res.user) {
+          setUser(res.user);
+        }
+      })
+      .finally(() => setAuthChecking(false));
+  }, []);
+
   const fetchAll = useCallback(async () => {
+    if (!user) return;
     try {
-      const [cl, nd, pr, sv, dp] = await Promise.all([
+      const [cl, nd, pr, sv, dp, ing] = await Promise.all([
         api.getCluster(),
         api.listNodes(),
         api.listProjects(),
         api.listServices(),
         api.listDeployments(),
+        api.getIngress(),
       ]);
       setCluster(cl);
       setNodes(nd || []);
       setProjects(pr || []);
       setServices(sv || []);
       setDeployments(dp || []);
+      setIngress(ing);
       setApiError(null);
     } catch (e) {
       setApiError(e instanceof Error ? e.message : "Unable to reach VexPaaS Master API");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
+    if (!user) return;
+    setLoading(true);
     fetchAll();
     const timer = setInterval(fetchAll, 3000);
     return () => clearInterval(timer);
-  }, [fetchAll]);
+  }, [user, fetchAll]);
+
+  const handleLoginSuccess = (res: AuthState) => {
+    if (res.user) {
+      setUser(res.user);
+      setApiError(null);
+    }
+  };
+
+  const handleLogout = async () => {
+    await api.logout();
+    clearAuth();
+  };
+
+  if (authChecking) {
+    return (
+      <Flex minH="100vh" bg="#0B0E14" align="center" justify="center">
+        <HStack gap={3}>
+          <Spinner color="#38BDF8" size="sm" />
+          <Text fontSize="sm" color="#94A3B8">
+            Verifying session...
+          </Text>
+        </HStack>
+      </Flex>
+    );
+  }
+
+  if (!user) {
+    return <LoginView onSuccess={handleLoginSuccess} />;
+  }
 
   const selectedService = selectedServiceId
     ? services.find((s) => s.id === selectedServiceId) || null
@@ -68,6 +144,8 @@ export default function HomePage() {
         onSelectView={setView}
         onOpenCreateService={() => setCreateOpen(true)}
         cluster={cluster}
+        user={user}
+        onLogout={handleLogout}
       />
 
       <Box as="main" flex="1" minW={0} p={{ base: 4, md: 7 }} maxW="1440px" mx="auto" w="full">
@@ -135,6 +213,14 @@ export default function HomePage() {
               />
             )}
 
+            {view === "ingress" && (
+              <IngressView
+                ingress={ingress}
+                services={services}
+                onRefresh={fetchAll}
+              />
+            )}
+
             {view === "nodes" && (
               <NodesView
                 cluster={cluster}
@@ -145,7 +231,12 @@ export default function HomePage() {
             )}
 
             {view === "settings" && (
-              <SettingsView cluster={cluster} onRefresh={fetchAll} />
+              <SettingsView
+                cluster={cluster}
+                currentUser={user}
+                onRefresh={fetchAll}
+                onLoggedOut={clearAuth}
+              />
             )}
           </>
         )}
