@@ -1,0 +1,132 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+
+      - name: Build Next.js static UI
+        run: |
+          cd web
+          npm ci
+          npm run build
+          cd ..
+          rm -rf internal/master/dist/*
+          cp -R web/out/. internal/master/dist/
+
+      - name: Run Go tests
+        run: go test -v ./...
+
+      - name: Cross-compile and package binaries
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          mkdir -p dist/assets
+          for arch in amd64 arm64; do
+            outdir="dist/build/vexpaas_${TAG}_linux_${arch}"
+            mkdir -p "$outdir"
+            echo "Building linux/${arch}..."
+            CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" go build \
+              -trimpath -ldflags="-s -w" \
+              -o "${outdir}/vexpaas-master" ./cmd/vexpaas-master
+            CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" go build \
+              -trimpath -ldflags="-s -w" \
+              -o "${outdir}/vexpaas-worker" ./cmd/vexpaas-worker
+            cp README.md "${outdir}/README.md"
+            tar -czf "dist/assets/vexpaas_${TAG}_linux_${arch}.tar.gz" \
+              -C "${outdir}" vexpaas-master vexpaas-worker README.md
+          done
+          (cd dist/assets && sha256sum *.tar.gz > SHA256SUMS.txt)
+          ls -lh dist/assets
+          cat dist/assets/SHA256SUMS.txt
+
+      - name: Create or update GitHub Release with gh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          cat <<EOF > dist/release-notes.md
+          ## VexPaaS ${TAG}
+
+          VXLAN・containerd・gRPC・Next.js (Chakra UI) 静的組み込み UI を備えた Self-hosted マルチノード PaaS のビルド済みリリースです。
+
+          ### 主な機能
+          - **マルチノードオーケストレーション (gRPC)**: マスター (\`vexpaas-master\`) / ワーカー (\`vexpaas-worker\`) 間を gRPC で通信し、コンテナイメージおよび Dockerfile (Git / インライン) からビルド＆デプロイ
+          - **Workspace 単位の VXLAN ネットワーク分離**: ワークスペースごとに独立した VNI (\`4200\`, \`4201\`, ...)・\`/16\` CIDR・Linux ブリッジ (\`vxpbr<VNI>\`)・VXLAN インターフェース (\`vxlan.<VNI>\`) を自動構築
+          - **CoreDNS + Caddy リバースプロキシ & Let's Encrypt**: ドメインベースのルーティングと ACME (Let's Encrypt / Staging / Internal CA) による自動 HTTPS 証明書発行
+          - **OWASP 準拠の認証・セッション管理**: Argon2id、アカウントロックアウト、256-bit Opaque Session Cookie (\`HttpOnly\` / \`SameSite=Lax\`)、CSRF 対策、\`ADMIN_BOOTSTRAP_PASSWORD\` による管理者パスワード初期化
+          - **bbolt 永続化 (\`vexpaas.db\`)**: クラスタ状態・Ingress ルート・ユーザー・セッションを単一ファイル DB で永続化
+          - **シングルバイナリ配布**: \`vexpaas-master\` 内に Next.js (\`output: 'export'\`) + Chakra UI の管理画面を埋め込み済み (\`CGO_ENABLED=0\`)
+
+          ### 配布アセット
+          - \`vexpaas_${TAG}_linux_amd64.tar.gz\` — Linux x86_64 (\`vexpaas-master\`, \`vexpaas-worker\`, \`README.md\`)
+          - \`vexpaas_${TAG}_linux_arm64.tar.gz\` — Linux ARM64 (\`vexpaas-master\`, \`vexpaas-worker\`, \`README.md\`)
+          - \`SHA256SUMS.txt\` — チェックサム一覧
+
+          ### クイックスタート (Linux amd64)
+          \`\`\`bash
+          curl -LO https://github.com/${{ github.repository }}/releases/download/${TAG}/vexpaas_${TAG}_linux_amd64.tar.gz
+          curl -LO https://github.com/${{ github.repository }}/releases/download/${TAG}/SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt --ignore-missing
+          tar -xzf vexpaas_${TAG}_linux_amd64.tar.gz
+
+          # マスターノード起動
+          ADMIN_BOOTSTRAP_PASSWORD='your-strong-admin-password!' \\
+            ./vexpaas-master -http :8080 -grpc :9090 -data-dir ./data/master
+
+          # ワーカーノード参加
+          sudo ./vexpaas-worker -master <MASTER_IP>:9090 -token <JOIN_TOKEN>
+          \`\`\`
+          EOF
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/assets/* --clobber
+            gh release edit "${TAG}" --title "VexPaaS ${TAG}" --notes-file dist/release-notes.md --latest
+          else
+            gh release create "${TAG}" \
+              --title "VexPaaS ${TAG}" \
+              --notes-file dist/release-notes.md \
+              --latest \
+              dist/assets/*
+          fi
